@@ -127,7 +127,6 @@ class ProtocolMixin:
         # root_off,    = struct.unpack_from('<I', data, 4)
         # print(f"total={len(data)} prefix={size_prefix} (expect {len(data)-4}) root_off={root_off}")
         # print(data[:16].hex(' '))   # bytes 8..11 should be 43 4d 4e 44 ("CMND")
-        print(f"Sending {len(data)} ove TCP as FB.")
         self._send_tcp(data)
 
     def _queue_or_send(self, intent):

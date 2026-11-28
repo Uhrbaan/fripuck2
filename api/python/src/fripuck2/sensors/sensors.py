@@ -20,28 +20,52 @@ class TofHisory(SensorHistory[float]):
                 seconds = (base_timestamp + item.timestampOffset)/1000
                 self._add(item.distance, seconds)
 
+FULL_SCALE = 3500.0   # delta (counts) that should map to 1.0; your data saturates near 3800
+DEADBAND = 40.0       # ignore noise and cross-talk below this many counts
+GAMMA = 0.5           # <1 expands the weak far-range signal (sqrt ~ 1/distance)
+
+FALL_RATE = 0.05          # baseline follows the signal down (per sample)
+RISE_RATE = 0.002         # baseline creeps up when the signal is near rest (tau ~5 s at 100 Hz)
+RISE_RATE_GATED = 0.0002  # creep up when an object is near (tau ~50 s)
+GATE = 150.0              # delta above which an object is considered "near"
+
 class ProxHisory(SensorHistory[List[float]]):
     def __init__(self, size=100):
         super().__init__(size=size)
+        self._baseline = None  # per-sensor resting value of (ambient - reflected)
+
+    def _update_baseline(self, raw):
+        if self._baseline is None:
+            self._baseline = raw.copy()  # assume nothing is near at start; it corrects itself otherwise
+            return
+        err = raw - self._baseline
+        rate = np.where(err < 0, FALL_RATE,
+                        np.where(err < GATE, RISE_RATE, RISE_RATE_GATED))
+        self._baseline += rate * err
 
     def _parse(self, base_timestamp, batch: sensors.SensorBatch):
-        if not batch.ProximityIsNone(): 
-            for i in range(batch.ProximityLength()):
-                item = batch.Proximity(i)
-                proximities = sensors.Uint16Array8()
-                ambients = sensors.Uint16Array8()
-                item.Proximity(proximities)
-                item.AmbientLight(ambients)
-                self._add([ 
-                    proximities.A0() - ambients.A0(), # Calculate the difference
-                    proximities.A1() - ambients.A1(), 
-                    proximities.A2() - ambients.A2(), 
-                    proximities.A3() - ambients.A3(), 
-                    proximities.A4() - ambients.A4(), 
-                    proximities.A5() - ambients.A5(), 
-                    proximities.A6() - ambients.A6(), 
-                    proximities.A7() - ambients.A7()
-                ], (base_timestamp + item.TimestampOffset())/1000)
+        if batch.ProximityIsNone():
+            return
+
+        for i in range(batch.ProximityLength()):
+            item = batch.Proximity(i)
+            proximities = sensors.Uint16Array8()
+            ambients = sensors.Uint16Array8()
+            item.Proximity(proximities)
+            item.AmbientLight(ambients)
+
+            prox = np.array([getattr(proximities, f"A{k}")() for k in range(8)], dtype=np.float32)
+            amb = np.array([getattr(ambients, f"A{k}")() for k in range(8)], dtype=np.float32)
+
+            raw = amb - prox  # grows as an object gets closer
+            self._update_baseline(raw)
+
+            delta = raw - self._baseline
+            x = np.clip((delta - DEADBAND) / (FULL_SCALE - DEADBAND), 0.0, 1.0)
+            out = x ** GAMMA
+
+            self._add(out.tolist(),
+                      (base_timestamp + item.TimestampOffset()) / 1000)
 
 class ImuHistory(SensorHistory[sensors.ImuDataT]):
     def __init__(self, size=100):

@@ -56,19 +56,22 @@ int init_hardware(void) {
     MX_GPIO_Init();
 
     MX_DMA_Init();
+    MX_ADC1_Init();  // proximity IR/ambient sampling (requires DMA before MspInit)
     MX_CAN1_Init();
     MX_TIM2_Init();
     MX_TIM3_Init();  // motor left
     MX_TIM4_Init();  // motor right
-    MX_TIM5_Init();
+    MX_TIM5_Init();  // camera XCLK; started by the camera module, not here
     MX_TIM6_Init();
-    HAL_TIM_PWM_Start(TIM5, TIM_CHANNEL_1);
     MX_TIM9_Init();
     MX_DCMI_Init();
     MX_I2C1_Init();
     MX_DAC_Init();
     HAL_Delay(1000);
     MX_I2S2_Init();
+    // CubeMX routes I2S2_WS on PB12, which conflicts with PULSE_0. Reclaim
+    // PB12/PB14 for the proximity IR pulse lines after I2S2 has been set up.
+    proximity_pulse_gpio_init();
     MX_SPI1_Init();
     MX_SPI3_Init();
     MX_USART3_UART_Init();
@@ -94,23 +97,26 @@ const osThreadAttr_t motionTask_attributes = {
 void StartDefaultTask(void* argument) {
     int err = 0;
 
-    // err = i2c_init(&hi2c1);
-    // configASSERT(err == 0);
-    // err = tof_init(&hi2c1, TOF_HIGH_SPEED);
-    // configASSERT(err == 0);
+    err = i2c_init(&hi2c1);
+    configASSERT(err == 0);
+    err = tof_init(&hi2c1, TOF_HIGH_SPEED);
+    configASSERT(err == 0);
     spi_bus_init(&hspi1);
 
     // motors_init(&htim3, &htim4);
     // osThreadNew(motion_control_task, NULL, &motionTask_attributes);
-    // err = proximity_start(&htim2, &hadc1);
-    // if (err != 0) set_led(4, true);
+    err = proximity_start(&htim2, &hadc1);
+    if (err != 0) set_led(4, true);
     // err = imu_start();
     // if (err != 0) set_led(4, true);
-    uart_init(&huart3, prepare_and_send_instruction);
+    // Create the queue/handler before arming UART RX, otherwise a packet arriving
+    // in the window between uart_init() and start_instruction_handler() is dropped
+    // (xQueueSendFromISR on a NULL queue).
     start_instruction_handler(10);
+    uart_init(&huart3, prepare_and_send_instruction);
     // err = ground_start(NULL);
     // if (err != 0) set_led(5, true);
-    // tof_start_task(NULL);
+    tof_start_task(NULL);
     telemetry_start_task(NULL);
 
     // err = microphones_init(&hi2s2, &hspi3, &htim9);
@@ -121,12 +127,13 @@ void StartDefaultTask(void* argument) {
     // xclk_test();
     // scan_when_alive();
 
-    // camera_start();
+    camera_start();
     // cam_signal_probe();
 
-    speaker_init();
+    // The MML player owns the audio output init (speaker_init is called once from
+    // mml_player_init); do not call speaker_init() separately here.
     mml_player_init();
-    mml_play("T600 V3 I2 do&la&>do", MML_FORCE_REPLACE);
+    // mml_play("T600 V3 I2 do&la&>do", MML_FORCE_REPLACE);
 
     while (1) {
         osDelay(100);

@@ -53,7 +53,7 @@ void ground_task(void* argument) {
         p->ambient.cliff0 = (uint16_t)(temp_buffer[18] & 0xff) + ((uint16_t)temp_buffer[17] << 8);
         p->ambient.cliff1 = (uint16_t)(temp_buffer[20] & 0xff) + ((uint16_t)temp_buffer[19] << 8);
 
-        write_pointer++;
+        write_pointer = (write_pointer + 1) % MAX_GND_SAMPLES;
 
         osMutexRelease(data_mutex);
 

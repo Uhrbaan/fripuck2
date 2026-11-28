@@ -54,7 +54,7 @@ void tof_task(void* argument) {
             // Only publish distance if measurement is valid. Error check could also be ignored.
             tof_buffer[write_pointer % MAX_GND_SAMPLES].timestamp_offset = (uint16_t)pdTICKS_TO_MS(HAL_GetTick());
             tof_buffer[write_pointer % MAX_GND_SAMPLES].distance = distance;
-            write_pointer++;
+            write_pointer = (write_pointer + 1) % MAX_GND_SAMPLES;
         }
         osMutexRelease(tof_data_mutex);
         osDelay(pdMS_TO_TICKS(millisecond_delay));

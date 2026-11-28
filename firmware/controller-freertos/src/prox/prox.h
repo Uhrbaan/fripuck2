@@ -6,7 +6,8 @@
 #include "sensors_builder.h"
 
 void pack_prox_to_vector(flatcc_builder_t* builder);
-int proximity_start(TIM_HandleTypeDef* tim5_handle, ADC_HandleTypeDef* adc1_handle);
-void proximity_stop();
+void proximity_pulse_gpio_init(void);
+int proximity_start(TIM_HandleTypeDef* tim2_handle, ADC_HandleTypeDef* adc1_handle);
+void proximity_stop(void);
 
 #endif

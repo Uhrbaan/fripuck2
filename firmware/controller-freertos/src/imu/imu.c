@@ -44,7 +44,7 @@ void imu_task(void* argument) {
                      (float*)&p->magnetometer, (int16_t*)&dummy_raw_gyro, (int16_t*)&dummy_raw_acc,
                      (int16_t*)&dummy_raw_gyro_offset, (int16_t*)&dummy_raw_acc_offset, (int8_t*)&status,
                      (float*)&dummy_roll, (float*)&dummy_pitch);
-        write_pointer++;
+        write_pointer = (write_pointer + 1) % MAX_IMU_SAMPLES;
         osMutexRelease(imu_data_mutex);
 
         vTaskDelay(pdMS_TO_TICKS(40));  // FIXME: lower it

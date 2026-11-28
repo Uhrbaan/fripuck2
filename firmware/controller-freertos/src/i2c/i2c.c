@@ -3,6 +3,13 @@
 #include <spi_conf.h>
 #include <string.h>
 
+/* Boot-time bus scan is a bring-up aid, never a boot requirement.
+ * Enable explicitly with -DI2C_SCAN_ON_BOOT=1; do not tie it to DEBUG,
+ * because DEBUG also enables runtime breakpoints elsewhere. */
+#ifndef I2C_SCAN_ON_BOOT
+#define I2C_SCAN_ON_BOOT 0
+#endif
+
 /** Device list
  *       << 1
  * 0x29 (0x52)  tof
@@ -13,8 +20,8 @@
 static I2C_HandleTypeDef* i2c_handle = NULL;
 osMutexId_t i2c_mutex = NULL;  /// Mutex shared accross ALL i2c devices for thread-safety.
 
-#ifdef DEBUG
-static uint8_t i2c_device_list[10] = {0};
+#if I2C_SCAN_ON_BOOT
+static uint8_t i2c_device_list[32] = {0};
 static uint8_t i2c_device_num = 0;
 
 int i2c_scan_bus(uint8_t** out_device_list, uint8_t* out_device_num, I2C_HandleTypeDef* hi2c) {
@@ -29,7 +36,7 @@ int i2c_scan_bus(uint8_t** out_device_list, uint8_t* out_device_num, I2C_HandleT
 
         // Try to communicate with the device.
         // Parameters: Handle, Address, Trials, Timeout in ms
-        if (HAL_I2C_IsDeviceReady(hi2c, address, 2, 100) == HAL_OK) {
+        if (HAL_I2C_IsDeviceReady(hi2c, address, 2, 100) == HAL_OK && devicesFound < sizeof(i2c_device_list)) {
             i2c_device_list[devicesFound++] = address;
         }
     }
@@ -37,9 +44,9 @@ int i2c_scan_bus(uint8_t** out_device_list, uint8_t* out_device_num, I2C_HandleT
     uint8_t test_pairs[][2] = {{0x6E, 0x00}, {0xDC, 0x00}, {0x3C, 0x00}, {0x78, 0x00},
                                {0x21, 0x0A}, {0x42, 0x0A}, {0x30, 0x0A}, {0x60, 0x0A}};
     // Test OV7670 (7-bit 0x21 -> 8-bit 0x42, PID reg 0x0A)
-    for (int i = 0; i < sizeof(test_pairs); i++) {
+    for (int i = 0; i < (int)(sizeof(test_pairs) / sizeof(test_pairs[0])); i++) {
         HAL_StatusTypeDef status = HAL_I2C_Master_Transmit(hi2c, test_pairs[i][0], &test_pairs[i][0], 1, 100);
-        if (status == HAL_OK) {
+        if (status == HAL_OK && devicesFound < sizeof(i2c_device_list)) {
             i2c_device_list[devicesFound++] = test_pairs[i][0];
             break;
         }
@@ -50,8 +57,7 @@ int i2c_scan_bus(uint8_t** out_device_list, uint8_t* out_device_num, I2C_HandleT
     if (out_device_num) *out_device_num = devicesFound;
 
     if (devicesFound == 0) {
-        __BKPT(0);
-        return HAL_ERROR;
+        return HAL_ERROR;  // informational only: an empty bus is not fatal
     }
     return HAL_OK;
 }
@@ -96,7 +102,10 @@ int i2c_init(I2C_HandleTypeDef* hi2c) {
     // (Re-init the HAL peripheral just in case the clear disrupted the AF state machine)
     HAL_I2C_Init(hi2c);
 
-    i2c_scan_bus(NULL, NULL, NULL);
+#if I2C_SCAN_ON_BOOT
+    // Purely informational: the return value must not affect boot.
+    (void)i2c_scan_bus(NULL, NULL, NULL);
+#endif
 
     return 0;
 }
@@ -116,13 +125,9 @@ HAL_StatusTypeDef i2c_read_reg(uint8_t dev_addr, uint8_t reg, uint8_t* buffer, u
 
 #ifdef DEBUG
     if (res != HAL_OK) {
-        int err = HAL_I2C_GetError(i2c_handle);
         // TODO: some errors may be solvable by re-initializing the i2c driver with the unstucking sequence. have to
         // implement that.
         i2c_reset(i2c_handle);
-        if (err != HAL_OK) {
-            __BKPT(0);
-        }
     }
 #endif
 
@@ -141,10 +146,9 @@ HAL_StatusTypeDef i2c_write_reg(uint8_t dev_addr, uint8_t reg, uint8_t* buffer, 
 }
 
 void HAL_I2C_ErrorCallback(I2C_HandleTypeDef* hi2c) {
-    int err = HAL_I2C_GetError(hi2c);
-    if (err != HAL_OK) {
-        __BKPT(0);
-    }
+    // A bus error is reported to the caller through the HAL status; it must not
+    // halt the firmware (a missing/unplugged sensor is a normal runtime condition).
+    (void)hi2c;
 }
 
 int8_t read_reg(uint8_t addr, uint8_t reg, uint8_t* value) { return i2c_read_reg(addr, reg, value, 1); }

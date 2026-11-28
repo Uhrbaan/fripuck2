@@ -28,6 +28,32 @@
 
 #include "fb_custom_emitter.h"
 
+#undef ns
+#define ns(x) FLATBUFFERS_WRAP_NAMESPACE(FripuckProtocol_Sensors, x)
+
+/**
+ * Append the selected frames of a struct ring buffer to a FlatBuffers vector and
+ * attach it to its SensorBatch field. All sensor buffers share this ring-buffer
+ * layout, so TOF/proximity/ground/IMU differ only by their generated type name.
+ *
+ * TYPE  FlatBuffers struct name without the namespace, e.g. ProximityData
+ * FIELD SensorBatch field name, e.g. proximity
+ */
+#define PACK_STRUCT_RING_BUFFER(TYPE, FIELD)                                                \
+    do {                                                                                    \
+        const ns(TYPE##_t)* src = (const ns(TYPE##_t)*)fb_data->buffer;                     \
+        ns(TYPE##_vec_start)(builder);                                                      \
+        if (start_idx < end_idx) {                                                          \
+            ns(TYPE##_vec_append)(builder, &src[start_idx], end_idx - start_idx);           \
+        } else { /* Wrapped: data is split across the array boundary */                     \
+            ns(TYPE##_vec_append)(builder, &src[start_idx], fb_data->max_elem - start_idx); \
+            if (end_idx > 0) {                                                              \
+                ns(TYPE##_vec_append)(builder, &src[0], end_idx);                           \
+            }                                                                               \
+        }                                                                                   \
+        ns(SensorBatch_##FIELD##_add)(builder, ns(TYPE##_vec_end)(builder));                \
+    } while (0)
+
 static flatcc_builder_t builder;
 
 /**
@@ -71,6 +97,7 @@ void generic_pack(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int
         }
             // proximity
         case 1: {
+            PACK_STRUCT_RING_BUFFER(ProximityData, proximity);
             break;
         }
             // ground
@@ -79,23 +106,7 @@ void generic_pack(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int
         }
             // tof
         case 3: {
-            FripuckProtocol_Sensors_TofData_vec_start(builder);
-            if (start_idx < end_idx) {
-                FripuckProtocol_Sensors_TofData_vec_append(
-                    builder, &((const FripuckProtocol_Sensors_TofData_t*)fb_data->buffer)[start_idx],
-                    end_idx - start_idx);
-            } else {  // Wrapped case: Data is split across the array boundary
-                // Part A: From read_pointer to the very end of the array
-                FripuckProtocol_Sensors_TofData_vec_append(
-                    builder, &((const FripuckProtocol_Sensors_TofData_t*)fb_data->buffer)[start_idx],
-                    fb_data->max_elem - start_idx);
-                // Part B: From the start of the array to the end index
-                if (end_idx > 0) {
-                    FripuckProtocol_Sensors_TofData_vec_append(
-                        builder, &((const FripuckProtocol_Sensors_TofData_t*)fb_data->buffer)[0], end_idx);
-                }
-            }
-            FripuckProtocol_Sensors_SensorBatch_tof_add(builder, FripuckProtocol_Sensors_TofData_vec_end(builder));
+            PACK_STRUCT_RING_BUFFER(TofData, tof);
             break;
         }
         // battery
@@ -116,7 +127,7 @@ void generic_pack(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int
 
             // PASS 1: Build the [uint8] audio_blob and finalize each frame's metadata
             uint16_t current_offset = 0;
-            FripuckProtocol_Sensors_SensorBatch_audio_channel_right_start(builder);
+            ns(SensorBatch_audio_channel_right_start)(builder);
 
             for (uint32_t i = 0; i < frames_to_pack; i++) {
                 uint32_t idx = (read_idx + i) % fb_data->max_elem;
@@ -134,15 +145,15 @@ void generic_pack(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int
                 if (delta > 0xFFFF) delta = 0xFFFF;
                 buffer[idx].metadata.timestamp_offset = (uint16_t)delta;
             }
-            FripuckProtocol_Sensors_SensorBatch_audio_channel_right_end(builder);
+            ns(SensorBatch_audio_channel_right_end)(builder);
 
             // PASS 2: Build the [AudioMetadata] struct vector
-            FripuckProtocol_Sensors_SensorBatch_audio_metadata_start(builder);
+            ns(SensorBatch_audio_metadata_start)(builder);
             for (uint32_t i = 0; i < frames_to_pack; i++) {
                 uint32_t idx = (read_idx + i) % fb_data->max_elem;
-                FripuckProtocol_Sensors_AudioMetadata_vec_push(builder, &buffer[idx].metadata);
+                ns(AudioMetadata_vec_push)(builder, &buffer[idx].metadata);
             }
-            FripuckProtocol_Sensors_SensorBatch_audio_metadata_end(builder);
+            ns(SensorBatch_audio_metadata_end)(builder);
             break;
         }
         // audio_metadata
@@ -276,19 +287,19 @@ void TelemetryTask(void* argument) {
     for (;;) {
         // 1. Check for silent allocation failures!
         // with-size should ensure it is size prefixed
-        if (FripuckProtocol_Sensors_SensorBatch_start_as_root(&builder) != 0) {
+        if (ns(SensorBatch_start_as_root)(&builder) != 0) {
             __BKPT(0);  // If this hits, your custom emitter is out of memory pages
         }
 
         uint32_t now = osKernelGetTickCount();
         uint32_t base = (now > 1000) ? now - 1000 : 0;  // 1 s of slack so no sample is older than the base
-        FripuckProtocol_Sensors_SensorBatch_base_timestamp_add(&builder, (uint64_t)base);
+        ns(SensorBatch_base_timestamp_add)(&builder, (uint64_t)base);
 
-        FripuckProtocol_Sensors_SensorBatch_selector_add(&builder, get_selector());
+        ns(SensorBatch_selector_add)(&builder, get_selector());
 
         int32_t budget_remainder = pack_loop(&builder, budget, (uint64_t)base);
         // int32_t budget_remainder = 500;
-        FripuckProtocol_Sensors_SensorBatch_end_as_root(&builder);
+        ns(SensorBatch_end_as_root)(&builder);
 
         // 2. ALWAYS extract the buffer to flush the emitter's memory
         size_t final_size;

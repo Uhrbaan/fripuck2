@@ -97,11 +97,11 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : BATT_AN_Pin AUDIO_SPEAKER_Pin */
-  GPIO_InitStruct.Pin = BATT_AN_Pin|AUDIO_SPEAKER_Pin;
+  /*Configure GPIO pin : BATT_AN_Pin */
+  GPIO_InitStruct.Pin = BATT_AN_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_ANALOG;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+  HAL_GPIO_Init(BATT_AN_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pins : PROX5_Pin PB10 PB14 */
   GPIO_InitStruct.Pin = PROX5_Pin|GPIO_PIN_10|GPIO_PIN_14;

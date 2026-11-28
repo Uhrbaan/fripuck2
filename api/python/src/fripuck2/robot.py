@@ -10,7 +10,10 @@ from .leds import LedMixin
 from .motion import MotionMixin
 from .peripherals import PeripheralMixin
 from .protocol import ProtocolMixin
-from .sensors import TofHisory, ProxHisory, ImuHistory, GroundHistory, AudioHistory
+from .sensors import (
+    TofHisory, ProxHisory, ImuHistory, GroundHistory, AudioHistory,
+    Vector3, ImuData, GroundData, ProximityData, TofData,
+)
 from .transport import TransportMixin
 
 

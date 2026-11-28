@@ -5,6 +5,7 @@ import wave
 import numpy as np
 
 from .base import SensorHistory
+from .wrappers import TofData
 
 import numpy
 import time
@@ -16,8 +17,8 @@ class TofHisory(SensorHistory[float]):
     def _parse(self, base_timestamp, batch: sensors.SensorBatch):
         if not batch.TofIsNone(): 
             for i in range(batch.TofLength()):
-                item = sensors.TofDataT.InitFromObj(batch.Tof(i))
-                seconds = (base_timestamp + item.timestampOffset)/1000
+                item = TofData._from(sensors.TofDataT.InitFromObj(batch.Tof(i)))
+                seconds = (base_timestamp + item.timestamp_offset)/1000
                 self._add(item.distance, seconds)
 
 FULL_SCALE = 3500.0   # delta (counts) that should map to 1.0; your data saturates near 3800
@@ -82,7 +83,7 @@ class GroundHistory(SensorHistory[sensors.GroundDataT]):
         super().__init__(size=size)
     
     def _parse(self, base_timestamp, batch: sensors.SensorBatch):
-        if not batch.ImuIsNone(): 
+        if not batch.GroundIsNone(): 
             for i in range(batch.GroundLength()):
                 item = sensors.GroundDataT.InitFromObj(batch.Ground(i))
                 self._add(item, (base_timestamp + item.timestampOffset)/1000)

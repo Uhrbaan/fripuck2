@@ -33,6 +33,7 @@
 #include "telemetry/telemetry.h"
 #include "tof/tof.h"
 #include "prox/prox.h"
+#include "encoder/encoder.h"
 #include "imu/imu.h"
 #include "ground/ground.h"
 
@@ -103,8 +104,9 @@ void StartDefaultTask(void* argument) {
     configASSERT(err == 0);
     spi_bus_init(&hspi1);
 
-    // motors_init(&htim3, &htim4);
-    // osThreadNew(motion_control_task, NULL, &motionTask_attributes);
+    // Motors must be initialised now so the step timers are armed, but the motion
+    // control task starts on the first trajectory (start_trajectory()).
+    motors_init(&htim3, &htim4);
     err = proximity_start(&htim2, &hadc1);
     if (err != 0) set_led(4, true);
     err = imu_start();
@@ -116,12 +118,17 @@ void StartDefaultTask(void* argument) {
     uart_init(&huart3, prepare_and_send_instruction);
     err = ground_start(NULL);
     if (err != 0) set_led(5, true);
+    // Start the encoder counter before telemetry so the first packet already
+    // carries encoder samples.
+    err = encoder_start();
+    if (err != 0) set_led(4, true);
     tof_start_task(NULL);
     telemetry_start_task(NULL);
 
     err = microphones_init(&hi2s2, &hspi3, &htim9);
     assert(err == 0);
-    microphones_start();
+    err = microphones_start();
+    if (err != 0) set_led(4, true);
 
     // bb_scan();
     // xclk_test();

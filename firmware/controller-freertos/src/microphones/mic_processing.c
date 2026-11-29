@@ -60,8 +60,15 @@ extern SPI_HandleTypeDef hspi3;
 
 extern osThreadId_t xAudioTaskHandle;
 
+/**
+ * @brief Set by microphones_start() and cleared by microphones_stop().
+ * The DMA callbacks and the capture task check it so they go quiet as soon as the
+ * module is stopped, and the module can be restarted later with microphones_start().
+ */
+extern volatile bool microphones_running;
+
 void HAL_I2S_RxHalfCpltCallback(I2S_HandleTypeDef* hi2s) {
-    if (hi2s->Instance == SPI2 && xAudioTaskHandle != NULL) {
+    if (hi2s->Instance == SPI2 && microphones_running && xAudioTaskHandle != NULL) {
         dbg_cb_cycles = DWT->CYCCNT;
         osThreadFlagsSet(xAudioTaskHandle, EVENT_I2S_HALF);
         if (dbg_i2s_start_time == 0) {
@@ -74,7 +81,7 @@ void HAL_I2S_RxHalfCpltCallback(I2S_HandleTypeDef* hi2s) {
 }
 
 void HAL_I2S_RxCpltCallback(I2S_HandleTypeDef* hi2s) {
-    if (hi2s->Instance == SPI2 && xAudioTaskHandle != NULL) {
+    if (hi2s->Instance == SPI2 && microphones_running && xAudioTaskHandle != NULL) {
         dbg_cb_cycles = DWT->CYCCNT;
         osThreadFlagsSet(xAudioTaskHandle, EVENT_I2S_FULL);
         dbg_events++;
@@ -82,7 +89,7 @@ void HAL_I2S_RxCpltCallback(I2S_HandleTypeDef* hi2s) {
 }
 
 void HAL_SPI_RxHalfCpltCallback(SPI_HandleTypeDef* hspi) {
-    if (hspi->Instance == SPI3 && xAudioTaskHandle != NULL) {
+    if (hspi->Instance == SPI3 && microphones_running && xAudioTaskHandle != NULL) {
         dbg_cb_cycles = DWT->CYCCNT;
         osThreadFlagsSet(xAudioTaskHandle, EVENT_SPI_HALF);
         dbg_spi_half++;
@@ -90,7 +97,7 @@ void HAL_SPI_RxHalfCpltCallback(SPI_HandleTypeDef* hspi) {
 }
 
 void HAL_SPI_RxCpltCallback(SPI_HandleTypeDef* hspi) {
-    if (hspi->Instance == SPI3 && xAudioTaskHandle != NULL) {
+    if (hspi->Instance == SPI3 && microphones_running && xAudioTaskHandle != NULL) {
         dbg_cb_cycles = DWT->CYCCNT;
         osThreadFlagsSet(xAudioTaskHandle, EVENT_SPI_FULL);
     }
@@ -120,8 +127,11 @@ static uint8_t warmup_frames = 10;
 void AudioProcessingTask(void* argument) {
     microphones_frame_cb_t user_callback = (microphones_frame_cb_t)argument;
 
+    // Start every stream from the same half-slot, so a restart reintroduces no
+    // phase error between the I2S and SPI transfers.
     uint8_t pcm_10ms_counter = 0;
     bool process_half_buffer = true;
+    warmup_frames = 10;  // skip the first frames after a (re)start; they are junk
 
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
@@ -137,6 +147,12 @@ void AudioProcessingTask(void* argument) {
             osThreadFlagsWait(EVENT_I2S_FULL | EVENT_SPI_FULL, osFlagsWaitAll, osWaitForever);
             offset = 128;
             process_half_buffer = true;
+        }
+
+        // microphones_stop() clears the flag before deleting this task; leave the
+        // loop on our own rather than being torn down inside a DMA callback window.
+        if (!microphones_running) {
+            osThreadExit();
         }
 
         uint32_t lat = (DWT->CYCCNT - dbg_cb_cycles) / (SystemCoreClock / 1000000);

@@ -71,5 +71,6 @@ int microphones_start(void);
 
 /**
  * @brief Stops I2S/SPI DMA streams, halts PDM clock PWM, and terminates the audio processing task.
+ * The telemetry registration is kept so the module can be restarted with microphones_start().
  */
 void microphones_stop(void);

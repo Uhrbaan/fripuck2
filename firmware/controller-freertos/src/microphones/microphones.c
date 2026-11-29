@@ -23,12 +23,39 @@ static uint32_t audio_write_ptr = 0;
 static uint32_t audio_read_ptr = 0;
 static osMutexId_t audio_mutex;
 
+volatile bool microphones_running = false;
+static bool audio_sensor_registered = false;
+static telemetry_sensor_id audio_sensor_id = 0;
+
 volatile uint32_t audio_frames_dropped = 0;
 
 /* Persistent IMA ADPCM encoder state (use an array of 4 states if encoding all 4 mics). */
 static adpcm_state_t adpcm_encoder_state;
 
+/* The capture task is created with this priority. It must stay the highest one in
+ * the system: it drains the I2S/SPI DMA buffers every millisecond. */
+static const osThreadAttr_t audio_task_attributes = {
+    .name = "MicProcTask",
+    .stack_size = 1024 * 3,
+    .priority = (osPriority_t)osPriorityRealtime,
+};
+
+/** @brief Phone-call style capture buffer used by the debugger to inspect a full second of audio. */
+#define CAP_SAMPLES 16000
+int16_t cap_buf[CAP_SAMPLES];
+volatile uint32_t cap_pos = 0;
+
+static void audio_ring_clear(void) {
+    osMutexAcquire(audio_mutex, osWaitForever);
+    audio_read_ptr = 0;
+    audio_write_ptr = 0;
+    memset(audio_ring_buffer, 0, sizeof(audio_ring_buffer));
+    osMutexRelease(audio_mutex);
+}
+
 int microphones_init(I2S_HandleTypeDef* hi2s2, SPI_HandleTypeDef* hspi3, TIM_HandleTypeDef* htim9) {
+    if (hi2s2 == NULL || hspi3 == NULL || htim9 == NULL) return HAL_ERROR;
+
     i2s2_handle = hi2s2;
     spi3_handle = hspi3;
     tim9_handle = htim9;
@@ -39,76 +66,92 @@ int microphones_init(I2S_HandleTypeDef* hi2s2, SPI_HandleTypeDef* hspi3, TIM_Han
     DWT->CYCCNT = 0;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
-    const osMutexAttr_t audio_mutex_attr = {"audio_data_mutex", osMutexRecursive | osMutexPrioInherit, NULL, 0};
-    audio_mutex = osMutexNew(&audio_mutex_attr);
-    if (audio_mutex == NULL) return -1;
+    // Create a mutex so we can't read/modify the data while it is being updated
+    if (audio_mutex == NULL) {
+        static const osMutexAttr_t audio_mutex_attr = {"audio_data_mutex", osMutexRecursive | osMutexPrioInherit, NULL,
+                                                       0};
+        audio_mutex = osMutexNew(&audio_mutex_attr);
+        if (audio_mutex == NULL) return HAL_ERROR;
+    }
 
     adpcm_init(&adpcm_encoder_state);
 
-    register_sensor(NULL, 10.0, 0.5,
-                    (struct sensor_fb_data){.align = 2,
-                                            .elem_size = sizeof(AudioFrame_t),
-                                            .max_elem = AUDIO_BUFFER_FRAMES,
-                                            .data_mutex_id = audio_mutex,
-                                            .buffer = audio_ring_buffer,
-                                            .read_pointer = &audio_read_ptr,
-                                            .write_pointer = &audio_write_ptr,
-                                            .id = SENSOR_ID_AUDIO});
+    if (!audio_sensor_registered) {
+        int err = register_sensor(&audio_sensor_id, 10.0, 0.5,
+                                  (struct sensor_fb_data){
+                                      .align = 2,
+                                      .elem_size = sizeof(AudioFrame_t),
+                                      .max_elem = AUDIO_BUFFER_FRAMES,
+                                      .data_mutex_id = audio_mutex,
+                                      .buffer = audio_ring_buffer,
+                                      .read_pointer = &audio_read_ptr,
+                                      .write_pointer = &audio_write_ptr,
+                                      .id = SENSOR_ID_AUDIO,
+                                  });
+        if (err != HAL_OK) return HAL_ERROR;
+        audio_sensor_registered = true;
+    }
 
     return HAL_OK;
 }
 
 int microphones_start(void) {
+    if (microphones_running) return HAL_OK;  // idempotent
+    if (i2s2_handle == NULL || spi3_handle == NULL || tim9_handle == NULL || audio_mutex == NULL) return HAL_ERROR;
+
     /* Reset predictor state on stream start/restart */
     adpcm_init(&adpcm_encoder_state);
+    cap_pos = 0;
+    audio_ring_clear();
 
     if (xAudioTaskHandle == NULL) {
-        const osThreadAttr_t task_attributes = {
-            .name = "MicProcTask",
-            .stack_size = 1024 * 3,
-            .priority = (osPriority_t)osPriorityRealtime,
-        };
-        xAudioTaskHandle = osThreadNew((osThreadFunc_t)AudioProcessingTask, user_mic_frame_cb, &task_attributes);
-
-        if (xAudioTaskHandle == NULL) return -1;
+        xAudioTaskHandle = osThreadNew((osThreadFunc_t)AudioProcessingTask, user_mic_frame_cb, &audio_task_attributes);
+        if (xAudioTaskHandle == NULL) return HAL_ERROR;
     }
 
-    int err = HAL_OK;
-    err = HAL_TIM_PWM_Start(tim9_handle, TIM_CHANNEL_2);
-    if (err != HAL_OK) return err;
+    // Start the hardware last so no interrupt can fire while the module state is
+    // still being set up.
+    microphones_running = true;
 
-    err = HAL_I2S_Receive_DMA(i2s2_handle, I2S_DMA_Buffer, 256 / 2);
-    if (err != HAL_OK) return err;
-
-    err = HAL_SPI_Receive_DMA(spi3_handle, (uint8_t*)SPI_DMA_Buffer, 256);
-    if (err != HAL_OK) return err;
+    int err = HAL_TIM_PWM_Start(tim9_handle, TIM_CHANNEL_2);
+    if (err == HAL_OK) err = HAL_I2S_Receive_DMA(i2s2_handle, I2S_DMA_Buffer, 256 / 2);
+    if (err == HAL_OK) err = HAL_SPI_Receive_DMA(spi3_handle, (uint8_t*)SPI_DMA_Buffer, 256);
+    if (err != HAL_OK) {
+        microphones_stop();
+        return err;
+    }
 
     return HAL_OK;
 }
 
 void microphones_stop(void) {
-    HAL_I2S_DMAStop(i2s2_handle);
-    HAL_SPI_DMAStop(spi3_handle);
-    HAL_TIM_PWM_Stop(tim9_handle, TIM_CHANNEL_2);
+    microphones_running = false;
+
+    if (i2s2_handle != NULL) HAL_I2S_DMAStop(i2s2_handle);
+    if (spi3_handle != NULL) HAL_SPI_DMAStop(spi3_handle);
+    if (tim9_handle != NULL) HAL_TIM_PWM_Stop(tim9_handle, TIM_CHANNEL_2);
 
     if (xAudioTaskHandle != NULL) {
-        osThreadTerminate(xAudioTaskHandle);
+        // Make sure the task is not holding the data mutex when it is terminated,
+        // otherwise the mutex would stay locked forever.
+        if (audio_mutex != NULL) osMutexAcquire(audio_mutex, osWaitForever);
+        vTaskDelete(xAudioTaskHandle);
         xAudioTaskHandle = NULL;
+        if (audio_mutex != NULL) osMutexRelease(audio_mutex);
     }
+
+    // The ring buffer is reset even though the sensor stays registered: this way a
+    // restart never replays stale audio to the user.
+    if (audio_mutex != NULL) audio_ring_clear();
 }
-
-extern volatile uint32_t dbg_frames;
-
-#define CAP_SAMPLES 16000
-int16_t cap_buf[CAP_SAMPLES];
-volatile uint32_t cap_pos = 0;
 
 /**
  * @brief Compresses a 160-sample (10 ms) PCM frame into an 84-byte IMA ADPCM block and pushes it to the ring buffer.
  */
 void OnAudioFrameReady(const uint8_t* raw_bytes, const int16_t* pcm_samples) {
-    dbg_frames++;
     (void)raw_bytes;
+    if (!microphones_running || audio_mutex == NULL) return;
+
     const uint32_t capture_ms = HAL_GetTick() - AUDIO_FRAME_PERIOD_MS;
 
     if (cap_pos + AUDIO_FRAME_SAMPLES <= CAP_SAMPLES) {
@@ -120,6 +163,7 @@ void OnAudioFrameReady(const uint8_t* raw_bytes, const int16_t* pcm_samples) {
        and so encoder state stays continuous even if the ring buffer is full. */
     uint8_t encoded_buf[ADPCM_FRAME_BYTES];
     size_t encoded_bytes = adpcm_encode_block(&adpcm_encoder_state, pcm_samples, AUDIO_FRAME_SAMPLES, encoded_buf);
+    if (encoded_bytes == 0) return;
 
     /* Wait up to 2 ms (2 ticks) instead of 0 so TelemetryTask never causes a dropped frame */
     if (osMutexAcquire(audio_mutex, 2) != osOK) {
@@ -135,10 +179,11 @@ void OnAudioFrameReady(const uint8_t* raw_bytes, const int16_t* pcm_samples) {
     }
 
     AudioFrame_t* frame = &audio_ring_buffer[audio_write_ptr];
+    memset(frame->data, 0, sizeof(frame->data));
     memcpy(frame->data, encoded_buf, encoded_bytes);
 
     frame->capture_ms = capture_ms;
-    frame->metadata.length = (uint32_t)encoded_bytes;
+    frame->metadata.length = (uint16_t)encoded_bytes;
     frame->metadata.sample_count = AUDIO_FRAME_SAMPLES;
     frame->metadata.timestamp_offset = 0;
     frame->metadata.offset = 0;

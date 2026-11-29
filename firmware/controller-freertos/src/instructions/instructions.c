@@ -8,6 +8,7 @@
 
 #include "motors/motors.h"
 #include "speakers/mml_player.h"
+#include "leds/leds.h"
 #include "main.h"
 #include "core/adc.h"
 #include "core/tim.h"
@@ -16,59 +17,104 @@
 #include "ground/ground.h"
 #include "encoder/encoder.h"
 
-struct device_flags {
-    unsigned mode_selector : 1;
-    unsigned ir_receiver : 1;
-    unsigned battery : 1;
-
-    unsigned led_1 : 1;
-    unsigned led_3 : 1;
-    unsigned led_5 : 1;
-    unsigned led_7 : 1;
-    unsigned body_led : 1;
-    unsigned front_led : 1;
-
-    unsigned proximity : 1;
-    unsigned tof : 1;
-    unsigned imu : 1;
-    unsigned camera : 1;
-    unsigned motors : 1;
-    unsigned ground : 1;
-    unsigned encoders : 1;
+/* One lifecycle entry per hardware module driven by the enable mask. A module is
+ * started when its mask bit appears and stopped when it disappears; bits whose
+ * module does not exist yet keep a NULL entry and are accepted-and-ignored. */
+struct module_lifecycle {
+    const char* name;
+    uint32_t mask;
+    int (*start)(void);
+    void (*stop)(void);
 };
 
-void enable_instruction(struct device_flags);
+static int start_proximity(void) { return proximity_start(&htim2, &hadc1); }
+static int start_ground(void) { return ground_start(NULL); }
+
+static const struct module_lifecycle module_table[] = {
+    {"proximity", MASK_PROXIMITY, start_proximity, proximity_stop},
+    {"imu", MASK_IMU, imu_start, imu_stop},
+    {"ground", MASK_GROUND, start_ground, ground_stop},
+    {"encoders", MASK_ENCODERS, encoder_start, encoder_stop},
+    // No driver yet: the bits are accepted and ignored on purpose.
+    {"mode_selector", MASK_MODE_SELECTOR, NULL, NULL},
+    {"ir_receiver", MASK_IR_RECEIVER, NULL, NULL},
+    {"battery", MASK_BATTERY, NULL, NULL},
+    {"tof", MASK_TOF, NULL, NULL},
+    {"camera", MASK_CAMERA, NULL, NULL},
+    {"motors", MASK_MOTORS, NULL, NULL},
+};
+#define MODULE_TABLE_SIZE (sizeof(module_table) / sizeof(module_table[0]))
 
 QueueHandle_t instruction_queue_handle = NULL;
 osThreadId_t instruction_handler_task = NULL;
 const osThreadAttr_t instruction_task_attributes = {
     .name = "instruction-handler-task", .priority = (osPriority_t)osPriorityNormal, .stack_size = 512 * 2};
 
+/* The mask the robot should be in: the last enable command received. It starts
+ * at 0, matching the boot state (nothing is started by main.c). */
+static uint32_t desired_mask = 0;
+
+/* Modules that should be running but whose start failed. They are retried on
+ * every later command instead of being torn down and recreated. */
+static uint32_t failed_mask = 0;
+
+static void set_leds_from_mask(uint32_t mask) {
+    set_led(LED_1, (mask & MASK_LED_1) != 0);
+    set_led(LED_3, (mask & MASK_LED_3) != 0);
+    set_led(LED_5, (mask & MASK_LED_5) != 0);
+    set_led(LED_7, (mask & MASK_LED_7) != 0);
+    set_led(LED_BODY, (mask & MASK_BODY_LED) != 0);
+    set_led(LED_FRONT, (mask & MASK_FRONT_LED) != 0);
+}
+
+/**
+ * Applies a new absolute enable mask.
+ *
+ * Only the bits that actually changed are acted upon, so sending the same full
+ * mask twice (as the Lua API does when any single module changes) no longer
+ * stops and restarts every module. A module whose start failed stays "wanted"
+ * and is retried, without being stopped first.
+ */
+void enable_instruction(uint32_t new_mask) {
+    const uint32_t previous_mask = desired_mask;
+    const uint32_t changed = previous_mask ^ new_mask;
+    desired_mask = new_mask;
+
+    // LEDs are owned by the radio, but mirroring the bits here keeps the two
+    // chips consistent if the LED driver ever moves to the controller.
+    set_leds_from_mask(new_mask);
+
+    for (size_t i = 0; i < MODULE_TABLE_SIZE; i++) {
+        const struct module_lifecycle* m = &module_table[i];
+        if (m->start == NULL || m->stop == NULL) continue;
+
+        const bool wanted = (new_mask & m->mask) != 0;
+        const bool was_wanted = (previous_mask & m->mask) != 0;
+        const bool bit_changed = (changed & m->mask) != 0;
+        const bool retry = wanted && (failed_mask & m->mask) != 0;
+
+        if (wanted && (bit_changed || retry)) {
+            // (Re)start only when the module became wanted, or when it failed and
+            // is wanted again. A redundant start is harmless (start is idempotent).
+            if (m->start() != HAL_OK) {
+                failed_mask |= m->mask;
+            } else {
+                failed_mask &= ~m->mask;
+            }
+        } else if (!wanted && (bit_changed || was_wanted)) {
+            m->stop();
+            failed_mask &= ~m->mask;
+        }
+    }
+}
+
 void handle_instruction(unified_instruction_payload_t* payload) {
     switch (payload->opcode)  // switch on the opcode
     {
         case (ENABLE_ENABLE_OPCODE): {
-            uint32_t mask = payload->mask;
-            struct device_flags flags = {0};
-
-            flags.mode_selector = (mask & MASK_MODE_SELECTOR) != 0;
-            flags.ir_receiver = (mask & MASK_IR_RECEIVER) != 0;
-            flags.battery = (mask & MASK_BATTERY) != 0;
-            flags.led_1 = (mask & MASK_LED_1) != 0;
-            flags.led_3 = (mask & MASK_LED_3) != 0;
-            flags.led_5 = (mask & MASK_LED_5) != 0;
-            flags.led_7 = (mask & MASK_LED_7) != 0;
-            flags.body_led = (mask & MASK_BODY_LED) != 0;
-            flags.front_led = (mask & MASK_FRONT_LED) != 0;
-            flags.proximity = (mask & MASK_PROXIMITY) != 0;
-            flags.tof = (mask & MASK_TOF) != 0;
-            flags.imu = (mask & MASK_IMU) != 0;
-            flags.camera = (mask & MASK_CAMERA) != 0;
-            flags.motors = (mask & MASK_MOTORS) != 0;
-            flags.ground = (mask & MASK_GROUND) != 0;
-            flags.encoders = (mask & MASK_ENCODERS) != 0;
-
-            enable_instruction(flags);
+            // The mask is absolute: it is the complete set of modules that must be
+            // running after this instruction.
+            enable_instruction(payload->mask);
             break;
         }
 
@@ -131,43 +177,4 @@ void prepare_and_send_instruction(uint8_t* data, uint16_t length) {
     }
 
     portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
-}
-
-#include "leds/leds.h"
-
-void enable_instruction(struct device_flags flags) {
-    // For now, only do the leds
-
-    // LEDS
-    set_led(LED_1, flags.led_1);
-    set_led(LED_3, flags.led_3);
-    set_led(LED_5, flags.led_5);
-    set_led(LED_7, flags.led_7);
-    set_led(LED_BODY, flags.body_led);
-    set_led(LED_FRONT, flags.front_led);
-
-    // Module lifecycle: every sensor module is started or stopped from here, all
-    // of them are idempotent so repeated commands are harmless.
-    if (flags.proximity) {
-        proximity_start(&htim2, &hadc1);
-    } else {
-        proximity_stop();
-    }
-    if (flags.imu) {
-        imu_start();
-    } else {
-        imu_stop();
-    }
-
-    if (flags.ground) {
-        ground_start(NULL);
-    } else {
-        ground_stop();
-    }
-
-    if (flags.encoders) {
-        encoder_start();
-    } else {
-        encoder_stop();
-    }
 }

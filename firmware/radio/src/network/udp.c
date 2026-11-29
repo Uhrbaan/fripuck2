@@ -50,8 +50,9 @@ void udp_transmitter(void* pvParameters) {
 
     while (1) {
         if (xQueueReceive(spi_to_udp_queue, &packet, portMAX_DELAY) == pdTRUE) {
-            size_t size = packet->size;
-            uint8_t* buffer = packet->buffer;
+            // The sensor task selects the payload part of the SPI frame.
+            size_t size = (packet->udp_size > 0) ? packet->udp_size : packet->size;
+            const uint8_t* buffer = &packet->buffer[(packet->udp_size > 0) ? packet->udp_offset : 0];
 
             ssize_t bytes = sendto(udp_sock_fd, buffer, size, 0, (struct sockaddr*)&target_addr, sizeof(target_addr));
             if (bytes < 0) {

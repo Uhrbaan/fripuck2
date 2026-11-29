@@ -93,13 +93,31 @@ table SetLeds {
     fade_ms: uint16 = 0;
 }
 
+// Status of the last command that produced a user-visible result (file upload,
+// script load, ...). Sent from the robot back to the host in a CommandBatch.
+enum ErrorCode : uint16 {
+    None = 0,
+    InvalidPath = 1, // bad filename, bad slot, directory could not be created
+    WriteFailed = 2, // fopen/fwrite/fclose failed (storage full, ...)
+    LuaSyntax = 3,   // the file does not compile, or the script failed at boot
+    Unsupported = 4  // the command is not supported by this firmware
+}
+
+table Notification {
+    code: ErrorCode = None;
+    message: string;  // human readable detail, empty when there is none
+    filename: string; // file concerned, empty if unrelated
+    slot: int8 = -1;  // selector slot, -1 if unrelated
+}
+
 union Instruction {
     Custom,
     EnableCommand,
     MoveTrajectory,
     FileTransfer,
     PlaySound,
-    SetLeds
+    SetLeds,
+    Notification
 }
 
 // Needed since flatbuffers doesn't support vectors of unions.

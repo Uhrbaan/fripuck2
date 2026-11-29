@@ -76,9 +76,16 @@ class PeripheralMixin:
 
         self._queue_or_send(command_intent)
 
-    def upload_file(self, local_path: str, remote_filename: str = None, selector_slot: int = -1):
+    def upload_file(self, local_path: str, remote_filename: str = None, selector_slot: int = -1,
+                    timeout: float = 5.0):
         """
-        Reads a local file and queues it to be sent to the robot's filesystem.
+        Uploads a local file to the robot's filesystem and waits for the result.
+
+        The robot answers every upload with a Notification: "file saved", or an
+        error code and message (bad name, storage full, Lua syntax error). The
+        answer is printed, stored in ``robot.last_notification`` and returned.
+        Set ``robot.notification_strict = True`` to raise
+        :class:`~fripuck2.transport.RobotNotificationError` instead.
 
         The file is read entirely into memory on your computer and shipped in a
         single command, so keep uploads small (a Lua init script, a model, ...).
@@ -91,6 +98,11 @@ class PeripheralMixin:
             per selector position and boots the ``init.lua`` found in the
             directory matching its current selector. Use ``-1`` (the default) to
             place the file in the shared root directory instead.
+
+        :param timeout: Seconds to wait for the robot's answer. ``0`` (or a
+            negative value) sends the file without waiting.
+        :return: The robot :class:`NotificationT`, or ``None`` on timeout or when
+            not waiting.
 
         If the file cannot be read, an error is printed and nothing is sent.
 
@@ -109,6 +121,10 @@ class PeripheralMixin:
             print(f"Error: Could not find file '{local_path}'")
             return
 
+        # Only wait when the command goes out immediately: inside a robot.batch()
+        # block there is nothing to wait for yet.
+        wait = timeout is not None and timeout > 0 and self._command_queue is None
+
         self._queue_or_send({
             "type": "FileTransfer",
             "filename": remote_filename,
@@ -116,6 +132,23 @@ class PeripheralMixin:
             "content": file_content, 
             "selector_slot": selector_slot
         })
+
+        if not wait:
+            return None
+
+        from ._generated import commands_generated as _c
+
+        note = self.wait_notification(timeout=timeout)
+        if note is None:
+            print(f"Warning: no answer from the robot for '{remote_filename}' (timeout)")
+            return None
+        # A "file saved" notification may be followed by a syntax error from the
+        # compile check; give it a short grace period so the user sees both.
+        if note.code == _c.ErrorCode.None_:
+            late = self.wait_notification(timeout=0.2, accept=None)
+            if late is not None and late.code != _c.ErrorCode.None_:
+                note = late
+        return note
 
     def play(self, mml: str, mode: int = PlayMode.Replace):
         """Plays a melody described in Music Macro Language (MML).

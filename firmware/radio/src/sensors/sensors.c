@@ -125,7 +125,10 @@ void sensor_receiver_task(void* arguments) {
             // }
 
             if (udp_active) {
-                // Pass pointer to UDP
+                // Forward the Framebuffer only: the SPI header (CRC32 + length) is a
+                // transport artefact, the host parses the payload directly.
+                packet->udp_offset = 8;
+                packet->udp_size = payload_len;
                 xQueueSend(spi_to_udp_queue, &packet, 0);
             } else {
                 // If UDP is off, immediately return buffer to the pool!

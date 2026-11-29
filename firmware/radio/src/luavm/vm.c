@@ -12,6 +12,8 @@
 #include "encoder.h"
 #include "custom.h"
 
+#include "commands/notify.h"
+
 #define LUA_EVENT_POOL_SIZE 10
 
 #include "example-script.h"
@@ -32,7 +34,9 @@ void lua_script_init(lua_State* L) {
 
     if (lua_isfunction(L, -1)) {
         if (lua_pcall(L, 0, 0, 0) != 0) {
-            printf("Error in `init()`: %s\n", lua_tostring(L, -1));
+            const char* error = lua_tostring(L, -1);
+            ESP_LOGE(TAG, "Error in `init()`: %s", error ? error : "(unknown)");
+            notify_printf(FripuckProtocol_Commands_ErrorCode_LuaSyntax, "init()", -1, "%s", error ? error : "error");
             lua_pop(L, 1);  // Remove error message from stack
         }
     } else {
@@ -65,7 +69,15 @@ void lua_script_update(lua_State* L, float dt) {
 
     // Call update(dt)
     if (lua_pcall(L, 1, 0, 0) != 0) {
-        printf("Error in `update()`: %s\n", lua_tostring(L, -1));
+        // A broken update() would otherwise spam the console 20 times per second.
+        static bool update_error_reported = false;
+        const char* error = lua_tostring(L, -1);
+        if (!update_error_reported) {
+            ESP_LOGE(TAG, "Error in `update()`: %s (further errors will be silent)", error ? error : "(unknown)");
+            notify_printf(FripuckProtocol_Commands_ErrorCode_LuaSyntax, "update()", -1, "%s",
+                          error ? error : "error");
+            update_error_reported = true;
+        }
         lua_pop(L, 1);
     }
 }
@@ -121,7 +133,11 @@ void lua_vm(void* argument) {
 
     // Attempt to load the slot's init.lua
     if (luaL_loadfile(L, boot_script) != 0 || lua_pcall(L, 0, 0, 0) != 0) {
-        ESP_LOGW(TAG, "Failed to load %s: %s. Falling back to default.", boot_script, lua_tostring(L, -1));
+        const char* error = lua_tostring(L, -1);
+        ESP_LOGW(TAG, "Failed to load %s: %s. Falling back to default.", boot_script, error ? error : "(unknown)");
+        // Tell the host why its script did not run (syntax error or runtime error).
+        notify_printf(FripuckProtocol_Commands_ErrorCode_LuaSyntax, "init.lua", current_slot, "%s",
+                      error ? error : "script failed to load");
         lua_pop(L, 1);
 
         // Optional fallback

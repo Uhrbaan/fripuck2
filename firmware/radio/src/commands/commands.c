@@ -13,6 +13,8 @@
 #include "opcodes.h"
 #include "commands.h"
 #include "uart/uart.h"
+#include "notify.h"
+#include "luavm/lua_check.h"
 #include <sys/stat.h>
 #include "rgbleds/rgbleds.h"
 #include "opcodes.h"
@@ -102,6 +104,70 @@ static void apply_fb_led_entry(ns(LedTarget_enum_t) target, bool is_on, rgb_colo
     }
 }
 
+/**
+ * @brief Writes one uploaded file to LittleFS and reports the outcome to the host.
+ *
+ * Every failure path sends a Notification over TCP: the user needs to know that an
+ * upload was rejected instead of silently running an old version of the script.
+ * Lua sources are also compiled (not executed) so syntax errors are reported at
+ * upload time rather than at the next boot.
+ */
+static void handle_file_transfer(FripuckProtocol_Commands_FileTransfer_table_t file_cmd) {
+    const char* filename = FripuckProtocol_Commands_FileTransfer_filename(file_cmd);
+    const int8_t slot = FripuckProtocol_Commands_FileTransfer_selector_slot(file_cmd);
+
+    flatbuffers_uint8_vec_t content = FripuckProtocol_Commands_FileTransfer_content(file_cmd);
+    const size_t content_len = flatbuffers_uint8_vec_len(content);
+
+    if (filename == NULL || filename[0] == '\0' || strstr(filename, "..") != NULL || strchr(filename, '/') != NULL) {
+        ESP_LOGE(TAG, "Invalid upload filename: %s", filename ? filename : "(null)");
+        notify_printf(FripuckProtocol_Commands_ErrorCode_InvalidPath, filename, slot,
+                      "Invalid file name '%s': use a plain name without directories", filename ? filename : "");
+        return;
+    }
+
+    char filepath[64];
+    if (slot >= 0 && slot <= 15) {
+        // Ensure the slot directory exists (LittleFS does not create directories on write).
+        char dirpath[16];
+        snprintf(dirpath, sizeof(dirpath), "/lfs/%X", slot);
+        mkdir(dirpath, 0777);  // Fails harmlessly if the directory already exists.
+
+        snprintf(filepath, sizeof(filepath), "/lfs/%X/%s", slot, filename);
+    } else {
+        // Shared module in the root directory.
+        snprintf(filepath, sizeof(filepath), "/lfs/%s", filename);
+    }
+
+    FILE* f = fopen(filepath, "w");
+    if (f == NULL) {
+        ESP_LOGE(TAG, "Failed to open %s for writing", filepath);
+        notify_printf(FripuckProtocol_Commands_ErrorCode_WriteFailed, filename, slot,
+                      "Could not open %s for writing (filesystem full?)", filepath);
+        return;
+    }
+
+    size_t written = fwrite(content, 1, content_len, f);
+    int close_err = fclose(f);
+    if (written != content_len || close_err != 0) {
+        ESP_LOGE(TAG, "Incomplete write of %s: %zu of %zu bytes", filepath, written, content_len);
+        notify_printf(FripuckProtocol_Commands_ErrorCode_WriteFailed, filename, slot,
+                      "Wrote only %u of %u bytes to %s", (unsigned)written, (unsigned)content_len, filepath);
+        return;
+    }
+
+    ESP_LOGI(TAG, "Saved %s (%u bytes)", filepath, (unsigned)content_len);
+
+    // Compile Lua sources without running them: catches syntax errors now rather
+    // than at the next boot. The file stays on disk even when it does not compile,
+    // so the user can inspect it.
+    if (lua_source_check(content, content_len, filename, slot) != 0) {
+        return;  // the check already sent a Notification
+    }
+
+    notify_send(FripuckProtocol_Commands_ErrorCode_None, filename, slot, "file saved");
+}
+
 void process_command(FripuckProtocol_Commands_Command_table_t cmd) {
     if (!cmd) return;
     FripuckProtocol_Commands_Instruction_union_type_t type = FripuckProtocol_Commands_Command_command_type(cmd);
@@ -147,46 +213,7 @@ void process_command(FripuckProtocol_Commands_Command_table_t cmd) {
             break;
         }
         case FripuckProtocol_Commands_Instruction_FileTransfer: {
-            FripuckProtocol_Commands_FileTransfer_table_t file_cmd = (FripuckProtocol_Commands_FileTransfer_table_t)val;
-            const char* filename = FripuckProtocol_Commands_FileTransfer_filename(file_cmd);
-            int8_t slot = FripuckProtocol_Commands_FileTransfer_selector_slot(file_cmd);
-
-            flatbuffers_uint8_vec_t content = FripuckProtocol_Commands_FileTransfer_content(file_cmd);
-            size_t content_len = flatbuffers_uint8_vec_len(content);
-
-            char filepath[64];
-            if (slot >= 0 && slot <= 15) {
-                // 1. Ensure the directory exists (LittleFS requires explicit directory creation)
-                char dirpath[16];
-                snprintf(dirpath, sizeof(dirpath), "/lfs/%X", slot);
-                mkdir(dirpath, 0777);  // Ignores error if directory already exists
-
-                // 2. Build the target file path
-                snprintf(filepath, sizeof(filepath), "/lfs/%X/%s", slot, filename);
-            } else {
-                // Shared module in the root directory
-                snprintf(filepath, sizeof(filepath), "/lfs/%s", filename);
-            }
-
-            // 3. Open, Write, and Close
-            FILE* f = fopen(filepath, "w");
-            if (f == NULL) {
-                ESP_LOGE("FILE", "Failed to open %s for writing", filepath);
-                break;
-            }
-
-            size_t written = fwrite(content, 1, content_len, f);
-            if (written != content_len) {
-                ESP_LOGE("FILE", "Incomplete write: %zu of %zu bytes", written, content_len);
-            } else {
-                ESP_LOGI("FILE", "Successfully saved %s", filepath);
-            }
-
-            fclose(f);
-
-            // Notify the VM to hot-reload if necessary
-            // lua_event_t event = {.type = HOOK_COMMAND_FILE};
-            // xQueueSend(lua_event_queue, &event, 0);
+            handle_file_transfer((FripuckProtocol_Commands_FileTransfer_table_t)val);
             break;
         }
 

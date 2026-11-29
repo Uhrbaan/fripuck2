@@ -14,6 +14,8 @@ from .sensors import (
     TofHisory, ProxHisory, ImuHistory, GroundHistory, EncoderHistory, AudioHistory,
     Vector3, ImuData, GroundData, ProximityData, TofData, EncoderData,
 )
+from threading import Condition
+
 from .transport import TransportMixin
 
 
@@ -121,6 +123,13 @@ class Robot(TransportMixin, ProtocolMixin, MotionMixin, LedMixin, PeripheralMixi
         self.default_accel = 0.5
         self.default_decel = 0.5
         self._command_queue = None
+
+        # Notifications sent by the robot (file upload results, Lua errors, ...).
+        self.last_notification = None
+        self.notification_verbose = True   # print informational notifications
+        self.notification_strict = False   # raise RobotNotificationError on errors
+        self._notification_queue = []
+        self._notification_condition = Condition()
 
         # True while the TCP connection to the robot is up. Set to False until
         # the connection is established and whenever it is lost.

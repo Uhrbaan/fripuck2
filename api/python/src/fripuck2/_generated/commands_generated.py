@@ -50,6 +50,14 @@ class LedTarget(object):
     ALL = 11
 
 
+class ErrorCode(object):
+    None_ = 0
+    InvalidPath = 1
+    WriteFailed = 2
+    LuaSyntax = 3
+    Unsupported = 4
+
+
 class Instruction(object):
     NONE = 0
     Custom = 1
@@ -58,6 +66,7 @@ class Instruction(object):
     FileTransfer = 4
     PlaySound = 5
     SetLeds = 6
+    Notification = 7
 
 def InstructionCreator(unionType, table):
     from flatbuffers.table import Table
@@ -75,6 +84,8 @@ def InstructionCreator(unionType, table):
         return PlaySoundT.InitFromBuf(table.Bytes, table.Pos)
     if unionType == Instruction.SetLeds:
         return SetLedsT.InitFromBuf(table.Bytes, table.Pos)
+    if unionType == Instruction.Notification:
+        return NotificationT.InitFromBuf(table.Bytes, table.Pos)
     return None
 
 
@@ -1003,6 +1014,130 @@ class SetLedsT(object):
         return setLeds
 
 
+class Notification(object):
+    __slots__ = ['_tab']
+
+    @classmethod
+    def GetRootAs(cls, buf, offset=0):
+        n = flatbuffers.encode.Get(flatbuffers.packer.uoffset, buf, offset)
+        x = Notification()
+        x.Init(buf, n + offset)
+        return x
+
+    @classmethod
+    def GetRootAsNotification(cls, buf, offset=0):
+        """This method is deprecated. Please switch to GetRootAs."""
+        return cls.GetRootAs(buf, offset)
+    # Notification
+    def Init(self, buf, pos):
+        self._tab = flatbuffers.table.Table(buf, pos)
+
+    # Notification
+    def Code(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Uint16Flags, o + self._tab.Pos)
+        return 0
+
+    # Notification
+    def Message(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
+        if o != 0:
+            return self._tab.String(o + self._tab.Pos)
+        return None
+
+    # Notification
+    def Filename(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
+        if o != 0:
+            return self._tab.String(o + self._tab.Pos)
+        return None
+
+    # Notification
+    def Slot(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Int8Flags, o + self._tab.Pos)
+        return -1
+
+def NotificationStart(builder):
+    builder.StartObject(4)
+
+def NotificationAddCode(builder, code):
+    builder.PrependUint16Slot(0, code, 0)
+
+def NotificationAddMessage(builder, message):
+    builder.PrependUOffsetTRelativeSlot(1, flatbuffers.number_types.UOffsetTFlags.py_type(message), 0)
+
+def NotificationAddFilename(builder, filename):
+    builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(filename), 0)
+
+def NotificationAddSlot(builder, slot):
+    builder.PrependInt8Slot(3, slot, -1)
+
+def NotificationEnd(builder):
+    return builder.EndObject()
+
+
+
+class NotificationT(object):
+
+    # NotificationT
+    def __init__(
+        self,
+        code = 0,
+        message = None,
+        filename = None,
+        slot = -1,
+    ):
+        self.code = code  # type: int
+        self.message = message  # type: Optional[str]
+        self.filename = filename  # type: Optional[str]
+        self.slot = slot  # type: int
+
+    @classmethod
+    def InitFromBuf(cls, buf, pos):
+        notification = Notification()
+        notification.Init(buf, pos)
+        return cls.InitFromObj(notification)
+
+    @classmethod
+    def InitFromPackedBuf(cls, buf, pos=0):
+        n = flatbuffers.encode.Get(flatbuffers.packer.uoffset, buf, pos)
+        return cls.InitFromBuf(buf, pos+n)
+
+    @classmethod
+    def InitFromObj(cls, notification):
+        x = NotificationT()
+        x._UnPack(notification)
+        return x
+
+    # NotificationT
+    def _UnPack(self, notification):
+        if notification is None:
+            return
+        self.code = notification.Code()
+        self.message = notification.Message()
+        self.filename = notification.Filename()
+        self.slot = notification.Slot()
+
+    # NotificationT
+    def Pack(self, builder):
+        if self.message is not None:
+            message = builder.CreateString(self.message)
+        if self.filename is not None:
+            filename = builder.CreateString(self.filename)
+        NotificationStart(builder)
+        NotificationAddCode(builder, self.code)
+        if self.message is not None:
+            NotificationAddMessage(builder, message)
+        if self.filename is not None:
+            NotificationAddFilename(builder, filename)
+        NotificationAddSlot(builder, self.slot)
+        notification = NotificationEnd(builder)
+        return notification
+
+
 class Command(object):
     __slots__ = ['_tab']
 
@@ -1065,7 +1200,7 @@ class CommandT(object):
         command = None,
     ):
         self.commandType = commandType  # type: int
-        self.command = command  # type: Union[None, 'CustomT', 'EnableCommandT', 'MoveTrajectoryT', 'FileTransferT', 'PlaySoundT', 'SetLedsT']
+        self.command = command  # type: Union[None, 'CustomT', 'EnableCommandT', 'MoveTrajectoryT', 'FileTransferT', 'PlaySoundT', 'SetLedsT', 'NotificationT']
 
     @classmethod
     def InitFromBuf(cls, buf, pos):

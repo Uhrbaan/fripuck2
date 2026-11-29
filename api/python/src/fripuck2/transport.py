@@ -5,9 +5,28 @@ arrive from the robot into sensor samples. Everything here runs on the
 ``ConnectionManager`` background threads, never on the caller's thread.
 """
 
+from threading import Condition
+
 from ._generated import commands_generated as commands
 from ._generated import sensors_generated as sensors
 from .connection_manager import ConnectionManager
+
+
+def _is_size_prefixed_table(data: bytes) -> bool:
+    """True if ``data`` looks like a size-prefixed FlatBuffer (commands have no identifier)."""
+    import struct
+
+    size = struct.unpack_from("<I", data, 0)[0]
+    root = struct.unpack_from("<I", data, 4)[0]
+    return 4 <= size <= len(data) and 4 <= root < size
+
+
+class RobotNotificationError(RuntimeError):
+    """Raised in strict mode when the robot reports an error (see ``Notification``)."""
+
+    def __init__(self, notification):
+        self.notification = notification
+        super().__init__(notification.message or "robot reported an error")
 
 
 class TransportMixin:
@@ -54,17 +73,28 @@ class TransportMixin:
         self.connected = connected
 
     def _receive_packet(self, data: bytes):
-        """Default callback function to recieve UDP/TCP packets."""
-        if sensors.SensorBatch.SensorBatchBufferHasIdentifier(data, 8): # starts with crc and size, ignore for now
-            # TODO: actually analyze the crc and size
-            self._parse_sensor_batch(data)
-        elif commands.CommandBatch.CommandBatchBufferHasIdentifier(data, 0):
-            self._parse_command_batch(data)
-        else:
-            print("Couldn't parse packet.")
+        """Decodes one packet received from the robot (UDP sensor batch or TCP command batch).
+
+        Both directions use size-prefixed FlatBuffers. The radio forwards the SPI
+        payload only (its CRC/length header is stripped on the radio side), so a
+        buffer is either a ``SensorBatch`` (identifier ``SENS`` at offset 4) or a
+        ``CommandBatch`` (robot notifications, no identifier).
+        """
+        if len(data) < 8:
+            return
+
+        try:
+            if sensors.SensorBatch.SensorBatchBufferHasIdentifier(data, 0, size_prefixed=True):
+                self._parse_sensor_batch(data)
+            elif _is_size_prefixed_table(data):
+                self._parse_command_batch(data)
+            else:
+                print(f"Couldn't parse packet ({len(data)} bytes, {data[:8].hex(' ')})")
+        except Exception as exc:  # never let one bad packet kill the receive loops
+            print(f"Error while parsing a robot packet: {exc}")
 
     def _parse_sensor_batch(self, data: bytes):
-        batch = sensors.SensorBatch.GetRootAsSensorBatch(data, 8)
+        batch = sensors.SensorBatch.GetRootAsSensorBatch(data, 4)
         base_timestamp = batch.BaseTimestamp()
         self.tof._parse(base_timestamp, batch)
         self.prox._parse(base_timestamp, batch)
@@ -75,4 +105,78 @@ class TransportMixin:
         pass 
 
     def _parse_command_batch(self, data: bytes):
-        pass
+        """Decodes a batch sent by the robot (currently only Notification packets).
+
+        Runs on the connection thread. Notifications are stored on the robot object
+        so the user can inspect the last one, and printed unless the robot was asked
+        to be quiet about them.
+        """
+        if len(data) < 8:
+            return
+        # Size-prefixed buffer: the root table offset starts after the 4-byte size.
+        batch = commands.CommandBatch.GetRootAsCommandBatch(data, 4)
+
+        for i in range(batch.CommandsLength()):
+            command = batch.Commands(i)
+            if command.CommandType() != commands.Instruction.Notification:
+                continue
+            # Command.Command() returns a generic Table; the concrete type must be
+            # built on top of it (the generated object API cannot cast for us).
+            table = command.Command()
+            notification = commands.Notification()
+            notification.Init(table.Bytes, table.Pos)
+            self._handle_notification(commands.NotificationT.InitFromObj(notification))
+
+    def _handle_notification(self, notification: "commands.NotificationT"):
+        """Applies one Notification packet: stores it and reports it to the user."""
+        # The generated object API keeps FlatBuffer strings as bytes.
+        if isinstance(notification.message, bytes):
+            notification.message = notification.message.decode(errors="replace")
+        if isinstance(notification.filename, bytes):
+            notification.filename = notification.filename.decode(errors="replace")
+
+        self.last_notification = notification
+
+        # code None == "file saved" / informational, only printed when verbose
+        if notification.code == commands.ErrorCode.None_:
+            if self.notification_verbose:
+                print(f"[robot] {notification.message or 'ok'}")
+        else:
+            text = notification.message or "unknown error"
+            where = ""
+            if notification.filename:
+                where = f" ({notification.filename}" + (f", slot {notification.slot}" if notification.slot >= 0 else "") + ")"
+            print(f"[robot] error {text}{where}")
+
+        if self.notification_strict and notification.code != commands.ErrorCode.None_:
+            raise RobotNotificationError(notification)
+
+        # Wake anyone waiting on a specific answer (upload_file(), repl()).
+        with self._notification_condition:
+            self._notification_queue.append(notification)
+            self._notification_condition.notify_all()
+
+    def wait_notification(self, timeout: float = 5.0, accept=None):
+        """Blocks until the robot sends a Notification, or ``timeout`` expires.
+
+        :param timeout: Seconds to wait; ``None`` waits forever.
+        :param accept:  Optional iterable of ``ErrorCode`` values to return; other
+                        notifications are discarded while waiting.
+        :return: The :class:`commands.NotificationT`, or ``None`` on timeout.
+        """
+        import time as _time
+
+        deadline = None if timeout is None else _time.monotonic() + timeout
+        with self._notification_condition:
+            while True:
+                while self._notification_queue:
+                    note = self._notification_queue.pop(0)
+                    if accept is None or note.code in accept:
+                        return note
+                if deadline is not None:
+                    remaining = deadline - _time.monotonic()
+                    if remaining <= 0:
+                        return None
+                else:
+                    remaining = None
+                self._notification_condition.wait(remaining)

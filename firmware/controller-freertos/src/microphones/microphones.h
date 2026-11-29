@@ -38,6 +38,16 @@ bool mic_channel_enable(enum mic_channel channel);
 /** @brief Disables one channel; its frames stop being queued for telemetry. */
 void mic_channel_disable(enum mic_channel channel);
 
+/** @brief Registers one channel with telemetry under its own sensor id (its own ring buffer).
+ * Called when the channel is enabled; returns false on failure. */
+bool microphones_register_channel(enum mic_channel channel, int telemetry_id);
+
+/** @brief Unregisters one channel from telemetry and clears its ring buffer. */
+void microphones_unregister_channel(enum mic_channel channel);
+
+/** @brief Frames dropped (ring full) per channel since boot; a debug aid. */
+extern volatile uint32_t audio_frames_dropped[MIC_CHANNEL_COUNT];
+
 /** @brief Number of 16-bit PCM samples per 10 ms frame (16 kHz sample rate). */
 #define AUDIO_FRAME_SAMPLES 160U
 
@@ -53,8 +63,9 @@ void mic_channel_disable(enum mic_channel channel);
 /** @brief Duration of a single audio frame in milliseconds. */
 #define AUDIO_FRAME_PERIOD_MS 10U
 
-/** @brief Telemetry sensor ID registered for audio frames. */
+/** @brief Telemetry sensor id of the first audio channel; the others follow (right, left, front, back). */
 #define SENSOR_ID_AUDIO (7)
+#define SENSOR_ID_AUDIO_COUNT (4)
 
 /**
  * @brief Ring-buffer element holding one IMA ADPCM compressed audio frame and its telemetry metadata.

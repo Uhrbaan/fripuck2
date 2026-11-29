@@ -162,21 +162,29 @@ void generic_pack(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int
             PACK_STRUCT_RING_BUFFER(ImuData, imu);
             break;
         }
-        // audio_blob
-        case 7: {
+        // One audio stream per microphone, each with its own ring buffer/id.
+        case SENSOR_ID_AUDIO + 0: {  // microphone right (id 7)
             PACK_BLOB_RING_BUFFER(AudioFrame_t, audio_channel_right, audio_metadata);
             break;
         }
-        // audio_metadata
-        case 8: {  // Ignored, always packaged with the audio_blob
+        case SENSOR_ID_AUDIO + 1: {  // microphone left (id 8)
+            PACK_BLOB_RING_BUFFER(AudioFrame_t, audio_channel_left, audio_metadata);
+            break;
+        }
+        case SENSOR_ID_AUDIO + 2: {  // microphone front (id 9)
+            PACK_BLOB_RING_BUFFER(AudioFrame_t, audio_channel_front, audio_metadata);
+            break;
+        }
+        case SENSOR_ID_AUDIO + 3: {  // microphone back (id 10)
+            PACK_BLOB_RING_BUFFER(AudioFrame_t, audio_channel_back, audio_metadata);
             break;
         }
         // video_blob
-        case 9: {
+        case 11: {
             break;
         }
         // video_metadata
-        case 10: {
+        case 12: {
             break;
         }
 
@@ -259,6 +267,7 @@ int32_t pack_loop(flatcc_builder_t* builder, int32_t budget, uint64_t base_times
     uint32_t start_time = HAL_GetTick();
     uint32_t elapsed_time = HAL_GetTick() - start_time;
     uint32_t sensors_packed = 0;
+    int32_t audio_budget = MAX_AUDIO_BYTES_PER_PACKET;
 
     for (; budget > 0 && elapsed_time < MAX_TELEMETRY_DELAY_MS;) {
         elapsed_time = HAL_GetTick() - start_time;
@@ -272,9 +281,23 @@ int32_t pack_loop(flatcc_builder_t* builder, int32_t budget, uint64_t base_times
             if (elapsed_time >= MAX_TELEMETRY_DELAY_MS) break;  // truly nothing, send empty or skip
             continue;
         }
+        // Audio is a continuous stream: cap what it takes from a packet so the
+        // other sensors always get their share.
+        const bool is_audio = s->fb_data.id >= SENSOR_ID_AUDIO && s->fb_data.id < SENSOR_ID_AUDIO + SENSOR_ID_AUDIO_COUNT;
+        int32_t available = budget;
+        if (is_audio) {
+            available = (audio_budget < budget) ? audio_budget : budget;
+            if (available <= 0) {
+                s->age = 0;
+                s->ended = true;  // audio quota spent, wait for the next packet
+                continue;
+            }
+        }
+
         uint32_t bytes_written = 0;
-        generic_pack(builder, &s->fb_data, budget, &bytes_written, base_timestamp);
+        generic_pack(builder, &s->fb_data, available, &bytes_written, base_timestamp);
         budget -= bytes_written;
+        if (is_audio) audio_budget -= (int32_t)bytes_written;
 
         // FIXME: smarter age adjustment
         s->age = 0;

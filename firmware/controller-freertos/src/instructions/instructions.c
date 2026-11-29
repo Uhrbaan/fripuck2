@@ -97,7 +97,12 @@ static uint32_t failed_mask = 0;
 
 static uint32_t active_mics = 0;
 
-/** @brief Applies the microphone bits of an enable mask. Shared pipeline, per-channel bits. */
+/** @brief Applies the microphone bits of an enable mask.
+ *
+ * The four channels have one mask bit each but share the I2S/SPI capture
+ * pipeline. Each channel has its own ring buffer and telemetry id
+ * (SENSOR_ID_AUDIO + channel index), registered while the channel is wanted.
+ */
 static void apply_microphones(const uint32_t mask) {
     const uint32_t mic_bits = MASK_MIC_RIGHT | MASK_MIC_LEFT | MASK_MIC_FRONT | MASK_MIC_BACK;
     static const enum mic_channel channels[] = {MIC_CHANNEL_RIGHT, MIC_CHANNEL_LEFT, MIC_CHANNEL_FRONT,
@@ -105,29 +110,38 @@ static void apply_microphones(const uint32_t mask) {
     static const uint32_t channel_masks[] = {MASK_MIC_RIGHT, MASK_MIC_LEFT, MASK_MIC_FRONT, MASK_MIC_BACK};
 
     const uint32_t wanted = mask & mic_bits;
+    const uint32_t previous = active_mics;
 
-    if (wanted != active_mics) {
-        if (active_mics == 0) {
-            // First channel: bring the shared I2S/SPI capture pipeline up.
-            if (microphones_start() != HAL_OK) {
-                failed_mask |= mic_bits;
-                return;
-            }
+    if (wanted == previous) return;
+
+    if (previous == 0) {
+        // First channel: bring the shared I2S/SPI capture pipeline up.
+        if (microphones_start() != HAL_OK) {
+            failed_mask |= mic_bits;
+            return;
         }
-        for (size_t i = 0; i < sizeof(channels) / sizeof(channels[0]); i++) {
-            if ((wanted & channel_masks[i]) != (active_mics & channel_masks[i])) {
-                if (wanted & channel_masks[i]) {
-                    mic_channel_enable(channels[i]);
-                } else {
-                    mic_channel_disable(channels[i]);
-                }
-            }
-        }
-        active_mics = wanted;
-        if (active_mics == 0) microphones_stop();
     }
 
-    failed_mask &= ~mic_bits;
+    for (size_t i = 0; i < sizeof(channels) / sizeof(channels[0]); i++) {
+        if ((wanted & channel_masks[i]) == (previous & channel_masks[i])) continue;
+
+        if (wanted & channel_masks[i]) {
+            // Each channel owns a ring buffer and a telemetry id.
+            if (!microphones_register_channel(channels[i], SENSOR_ID_AUDIO + (int)i)) {
+                failed_mask |= channel_masks[i];
+                continue;
+            }
+            mic_channel_enable(channels[i]);
+            failed_mask &= ~channel_masks[i];
+        } else {
+            mic_channel_disable(channels[i]);
+            microphones_unregister_channel(channels[i]);
+            failed_mask &= ~channel_masks[i];
+        }
+    }
+
+    active_mics = wanted & ~failed_mask;
+    if (active_mics == 0) microphones_stop();
 }
 
 static const struct module_lifecycle module_table[] = {

@@ -18,17 +18,37 @@ static I2S_HandleTypeDef* i2s2_handle = NULL;
 static SPI_HandleTypeDef* spi3_handle = NULL;
 static TIM_HandleTypeDef* tim9_handle = NULL;
 
-static AudioFrame_t audio_ring_buffer[AUDIO_BUFFER_FRAMES];
-static uint32_t audio_write_ptr = 0;
-static uint32_t audio_read_ptr = 0;
-static osMutexId_t audio_mutex;
-
 volatile bool microphones_running = false;
-static bool audio_sensor_registered = false;
-static telemetry_sensor_id audio_sensor_id = 0;
 
 /* Bitmask of enabled channels (bit i == enum mic_channel i). */
 static volatile uint32_t enabled_channels_mask = 0;
+
+volatile uint32_t audio_frames_dropped[MIC_CHANNEL_COUNT] = {0};
+
+/**
+ * One independent stream per microphone. Every channel has its own ring buffer,
+ * ADPCM encoder state and telemetry registration, so its frames are decoded and
+ * timestamped on their own (a dropped frame of one channel never corrupts the
+ * predictor of another).
+ */
+struct mic_stream {
+    const char* name;
+    FripuckProtocol_Sensors_AudioChannel_enum_t flatbuffer_channel;  // AudioMetadata.channels
+    AudioFrame_t buffer[AUDIO_BUFFER_FRAMES];
+    uint32_t read_ptr;
+    uint32_t write_ptr;
+    osMutexId_t mutex;
+    adpcm_state_t encoder;
+    bool sensor_registered;
+    telemetry_sensor_id sensor_id;
+};
+
+static struct mic_stream streams[MIC_CHANNEL_COUNT] = {
+    {.name = "right", .flatbuffer_channel = FripuckProtocol_Sensors_AudioChannel_Right},
+    {.name = "left", .flatbuffer_channel = FripuckProtocol_Sensors_AudioChannel_Left},
+    {.name = "front", .flatbuffer_channel = FripuckProtocol_Sensors_AudioChannel_Front},
+    {.name = "back", .flatbuffer_channel = FripuckProtocol_Sensors_AudioChannel_Back},
+};
 
 uint32_t mic_channels_running(void) { return enabled_channels_mask; }
 
@@ -43,11 +63,6 @@ void mic_channel_disable(enum mic_channel channel) {
     enabled_channels_mask &= ~(1U << channel);
 }
 
-volatile uint32_t audio_frames_dropped = 0;
-
-/* Persistent IMA ADPCM encoder state (use an array of 4 states if encoding all 4 mics). */
-static adpcm_state_t adpcm_encoder_state;
-
 /* The capture task is created with this priority. It must stay the highest one in
  * the system: it drains the I2S/SPI DMA buffers every millisecond. */
 static const osThreadAttr_t audio_task_attributes = {
@@ -61,12 +76,51 @@ static const osThreadAttr_t audio_task_attributes = {
 int16_t cap_buf[CAP_SAMPLES];
 volatile uint32_t cap_pos = 0;
 
-static void audio_ring_clear(void) {
-    osMutexAcquire(audio_mutex, osWaitForever);
-    audio_read_ptr = 0;
-    audio_write_ptr = 0;
-    memset(audio_ring_buffer, 0, sizeof(audio_ring_buffer));
-    osMutexRelease(audio_mutex);
+/** @brief Drops the frames of one channel's ring buffer (called with the mutex held). */
+static void stream_ring_clear(struct mic_stream* s) {
+    s->read_ptr = 0;
+    s->write_ptr = 0;
+    memset(s->buffer, 0, sizeof(s->buffer));
+}
+
+/** @brief Registers one channel with the telemetry service, using its own ring buffer and id. */
+static int stream_register(struct mic_stream* s, int id) {
+    if (s->mutex == NULL) {
+        static const osMutexAttr_t mutex_attr = {"audio_data_mutex", osMutexRecursive | osMutexPrioInherit, NULL, 0};
+        s->mutex = osMutexNew(&mutex_attr);
+        if (s->mutex == NULL) return HAL_ERROR;
+    }
+
+    stream_ring_clear(s);
+    adpcm_init(&s->encoder);
+
+    int err = register_sensor(&s->sensor_id, 10.0, 0.5,
+                              (struct sensor_fb_data){
+                                  .align = 2,
+                                  .elem_size = sizeof(AudioFrame_t),
+                                  .max_elem = AUDIO_BUFFER_FRAMES,
+                                  .data_mutex_id = s->mutex,
+                                  .buffer = s->buffer,
+                                  .read_pointer = &s->read_ptr,
+                                  .write_pointer = &s->write_ptr,
+                                  .id = id,
+                              });
+    if (err != HAL_OK) return HAL_ERROR;
+
+    s->sensor_registered = true;
+    return HAL_OK;
+}
+
+static void stream_unregister(struct mic_stream* s) {
+    if (s->sensor_registered) {
+        unregister_sensor(s->sensor_id);
+        s->sensor_registered = false;
+    }
+    if (s->mutex != NULL) {
+        osMutexAcquire(s->mutex, osWaitForever);
+        stream_ring_clear(s);
+        osMutexRelease(s->mutex);
+    }
 }
 
 int microphones_init(I2S_HandleTypeDef* hi2s2, SPI_HandleTypeDef* hspi3, TIM_HandleTypeDef* htim9) {
@@ -82,55 +136,38 @@ int microphones_init(I2S_HandleTypeDef* hi2s2, SPI_HandleTypeDef* hspi3, TIM_Han
     DWT->CYCCNT = 0;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
-    // Create a mutex so we can't read/modify the data while it is being updated
-    if (audio_mutex == NULL) {
-        static const osMutexAttr_t audio_mutex_attr = {"audio_data_mutex", osMutexRecursive | osMutexPrioInherit, NULL,
-                                                       0};
-        audio_mutex = osMutexNew(&audio_mutex_attr);
-        if (audio_mutex == NULL) return HAL_ERROR;
+    for (int i = 0; i < MIC_CHANNEL_COUNT; i++) {
+        adpcm_init(&streams[i].encoder);
     }
-
-    adpcm_init(&adpcm_encoder_state);
 
     return HAL_OK;
 }
 
 int microphones_start(void) {
     if (microphones_running) return HAL_OK;  // idempotent
-    if (i2s2_handle == NULL || spi3_handle == NULL || tim9_handle == NULL || audio_mutex == NULL) return HAL_ERROR;
+    if (i2s2_handle == NULL || spi3_handle == NULL || tim9_handle == NULL) return HAL_ERROR;
+
     /* Reset predictor state on stream start/restart */
-    adpcm_init(&adpcm_encoder_state);
+    for (int i = 0; i < MIC_CHANNEL_COUNT; i++) {
+        adpcm_init(&streams[i].encoder);
+        if (streams[i].mutex != NULL) {
+            osMutexAcquire(streams[i].mutex, osWaitForever);
+            stream_ring_clear(&streams[i]);
+            osMutexRelease(streams[i].mutex);
+        }
+    }
     cap_pos = 0;
-    audio_ring_clear();
 
     if (xAudioTaskHandle == NULL) {
         xAudioTaskHandle = osThreadNew((osThreadFunc_t)AudioProcessingTask, user_mic_frame_cb, &audio_task_attributes);
         if (xAudioTaskHandle == NULL) return HAL_ERROR;
     }
 
-    int err = register_sensor(&audio_sensor_id, 10.0, 0.5,
-                              (struct sensor_fb_data){
-                                  .align = 2,
-                                  .elem_size = sizeof(AudioFrame_t),
-                                  .max_elem = AUDIO_BUFFER_FRAMES,
-                                  .data_mutex_id = audio_mutex,
-                                  .buffer = audio_ring_buffer,
-                                  .read_pointer = &audio_read_ptr,
-                                  .write_pointer = &audio_write_ptr,
-                                  .id = SENSOR_ID_AUDIO,
-                              });
-    if (err != HAL_OK) {
-        vTaskDelete(xAudioTaskHandle);
-        xAudioTaskHandle = NULL;
-        return HAL_ERROR;
-    }
-    audio_sensor_registered = true;
-
     // Start the hardware last so no interrupt can fire while the module state is
     // still being set up.
     microphones_running = true;
 
-    err = HAL_TIM_PWM_Start(tim9_handle, TIM_CHANNEL_2);
+    int err = HAL_TIM_PWM_Start(tim9_handle, TIM_CHANNEL_2);
     if (err == HAL_OK) err = HAL_I2S_Receive_DMA(i2s2_handle, I2S_DMA_Buffer, 256 / 2);
     if (err == HAL_OK) err = HAL_SPI_Receive_DMA(spi3_handle, (uint8_t*)SPI_DMA_Buffer, 256);
     if (err != HAL_OK) {
@@ -143,28 +180,37 @@ int microphones_start(void) {
 
 void microphones_stop(void) {
     microphones_running = false;
-    enabled_channels_mask = 0;
 
     if (i2s2_handle != NULL) HAL_I2S_DMAStop(i2s2_handle);
     if (spi3_handle != NULL) HAL_SPI_DMAStop(spi3_handle);
     if (tim9_handle != NULL) HAL_TIM_PWM_Stop(tim9_handle, TIM_CHANNEL_2);
 
     if (xAudioTaskHandle != NULL) {
-        // Make sure the task is not holding the data mutex when it is terminated,
-        // otherwise the mutex would stay locked forever.
-        if (audio_mutex != NULL) osMutexAcquire(audio_mutex, osWaitForever);
+        // The task never holds a stream mutex for long, but take them all to be
+        // sure none stays locked by a deleted task.
+        for (int i = 0; i < MIC_CHANNEL_COUNT; i++) {
+            if (streams[i].mutex != NULL) osMutexAcquire(streams[i].mutex, osWaitForever);
+        }
         vTaskDelete(xAudioTaskHandle);
         xAudioTaskHandle = NULL;
-        if (audio_mutex != NULL) osMutexRelease(audio_mutex);
+        for (int i = 0; i < MIC_CHANNEL_COUNT; i++) {
+            if (streams[i].mutex != NULL) osMutexRelease(streams[i].mutex);
+        }
     }
 
-    if (audio_sensor_registered) {
-        unregister_sensor(audio_sensor_id);
-        audio_sensor_registered = false;
+    for (int i = 0; i < MIC_CHANNEL_COUNT; i++) {
+        stream_unregister(&streams[i]);
     }
+}
 
-    // The ring buffer is reset so a restart never replays stale audio to the user.
-    if (audio_mutex != NULL) audio_ring_clear();
+bool microphones_register_channel(enum mic_channel channel, int telemetry_id) {
+    if (channel < 0 || channel >= MIC_CHANNEL_COUNT) return false;
+    return stream_register(&streams[channel], telemetry_id) == HAL_OK;
+}
+
+void microphones_unregister_channel(enum mic_channel channel) {
+    if (channel < 0 || channel >= MIC_CHANNEL_COUNT) return;
+    stream_unregister(&streams[channel]);
 }
 
 /**
@@ -173,10 +219,13 @@ void microphones_stop(void) {
  */
 void OnAudioFrameReady(const uint8_t* raw_bytes, const int16_t* pcm_samples, int channel) {
     (void)raw_bytes;
-    if (!microphones_running || audio_mutex == NULL) return;
+    if (!microphones_running) return;
     if (channel < 0 || channel >= MIC_CHANNEL_COUNT) return;
     // Skip channels that are disabled (see mic_channel_enable()).
     if ((enabled_channels_mask & (1U << channel)) == 0) return;
+
+    struct mic_stream* s = &streams[channel];
+    if (!s->sensor_registered || s->mutex == NULL) return;
 
     const uint32_t capture_ms = HAL_GetTick() - AUDIO_FRAME_PERIOD_MS;
 
@@ -186,25 +235,25 @@ void OnAudioFrameReady(const uint8_t* raw_bytes, const int16_t* pcm_samples, int
     }
 
     /* Encode into a local stack buffer first so we never hold the mutex during encoding,
-       and so encoder state stays continuous even if the ring buffer is full. */
+       and so the encoder state stays continuous even if the ring buffer is full. */
     uint8_t encoded_buf[ADPCM_FRAME_BYTES];
-    size_t encoded_bytes = adpcm_encode_block(&adpcm_encoder_state, pcm_samples, AUDIO_FRAME_SAMPLES, encoded_buf);
+    size_t encoded_bytes = adpcm_encode_block(&s->encoder, pcm_samples, AUDIO_FRAME_SAMPLES, encoded_buf);
     if (encoded_bytes == 0) return;
 
     /* Wait up to 2 ms (2 ticks) instead of 0 so TelemetryTask never causes a dropped frame */
-    if (osMutexAcquire(audio_mutex, 2) != osOK) {
-        audio_frames_dropped++;
+    if (osMutexAcquire(s->mutex, 2) != osOK) {
+        audio_frames_dropped[channel]++;
         return;
     }
 
-    uint32_t next_write = (audio_write_ptr + 1) % AUDIO_BUFFER_FRAMES;
+    uint32_t next_write = (s->write_ptr + 1) % AUDIO_BUFFER_FRAMES;
 
-    if (next_write == audio_read_ptr) { /* Ring full: overwrite the oldest frame */
-        audio_read_ptr = (audio_read_ptr + 1) % AUDIO_BUFFER_FRAMES;
-        audio_frames_dropped++;
+    if (next_write == s->read_ptr) { /* Ring full: drop the oldest frame */
+        s->read_ptr = (s->read_ptr + 1) % AUDIO_BUFFER_FRAMES;
+        audio_frames_dropped[channel]++;
     }
 
-    AudioFrame_t* frame = &audio_ring_buffer[audio_write_ptr];
+    AudioFrame_t* frame = &s->buffer[s->write_ptr];
     memset(frame->data, 0, sizeof(frame->data));
     memcpy(frame->data, encoded_buf, encoded_bytes);
 
@@ -213,12 +262,9 @@ void OnAudioFrameReady(const uint8_t* raw_bytes, const int16_t* pcm_samples, int
     frame->metadata.sample_count = AUDIO_FRAME_SAMPLES;
     frame->metadata.timestamp_offset = 0;
     frame->metadata.offset = 0;
-    frame->metadata.channels = (channel == MIC_CHANNEL_RIGHT)   ? FripuckProtocol_Sensors_AudioChannel_Right
-                               : (channel == MIC_CHANNEL_LEFT)  ? FripuckProtocol_Sensors_AudioChannel_Left
-                               : (channel == MIC_CHANNEL_FRONT) ? FripuckProtocol_Sensors_AudioChannel_Front
-                                                                : FripuckProtocol_Sensors_AudioChannel_Back;
+    frame->metadata.channels = s->flatbuffer_channel;
 
-    audio_write_ptr = next_write;
+    s->write_ptr = next_write;
 
-    osMutexRelease(audio_mutex);
+    osMutexRelease(s->mutex);
 }

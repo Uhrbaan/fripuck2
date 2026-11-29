@@ -55,13 +55,15 @@ volatile uint32_t dbg_events, dbg_loops, dbg_frames, dbg_loop_max_us;
 volatile uint32_t dbg_cb_cycles = 0, dbg_latency_max_us = 0, dbg_late_wakeups = 0;
 
 // Event Group and Handles
-osEventFlagsId_t audioEventGroup = NULL;
 extern I2S_HandleTypeDef hi2s2;
 extern SPI_HandleTypeDef hspi3;
 
+extern osThreadId_t xAudioTaskHandle;
+
 void HAL_I2S_RxHalfCpltCallback(I2S_HandleTypeDef* hi2s) {
-    if (hi2s->Instance == SPI2 && audioEventGroup != NULL) {
-        osEventFlagsSet(audioEventGroup, EVENT_I2S_HALF);
+    if (hi2s->Instance == SPI2 && xAudioTaskHandle != NULL) {
+        dbg_cb_cycles = DWT->CYCCNT;
+        osThreadFlagsSet(xAudioTaskHandle, EVENT_I2S_HALF);
         if (dbg_i2s_start_time == 0) {
             dbg_i2s_start_time = HAL_GetTick();
         }
@@ -72,24 +74,25 @@ void HAL_I2S_RxHalfCpltCallback(I2S_HandleTypeDef* hi2s) {
 }
 
 void HAL_I2S_RxCpltCallback(I2S_HandleTypeDef* hi2s) {
-    if (hi2s->Instance == SPI2 && audioEventGroup != NULL) {
+    if (hi2s->Instance == SPI2 && xAudioTaskHandle != NULL) {
         dbg_cb_cycles = DWT->CYCCNT;
-        osEventFlagsSet(audioEventGroup, EVENT_I2S_FULL);
+        osThreadFlagsSet(xAudioTaskHandle, EVENT_I2S_FULL);
         dbg_events++;
     }
 }
 
 void HAL_SPI_RxHalfCpltCallback(SPI_HandleTypeDef* hspi) {
-    if (hspi->Instance == SPI3 && audioEventGroup != NULL) {
-        osEventFlagsSet(audioEventGroup, EVENT_SPI_HALF);
+    if (hspi->Instance == SPI3 && xAudioTaskHandle != NULL) {
+        dbg_cb_cycles = DWT->CYCCNT;
+        osThreadFlagsSet(xAudioTaskHandle, EVENT_SPI_HALF);
         dbg_spi_half++;
     }
 }
 
 void HAL_SPI_RxCpltCallback(SPI_HandleTypeDef* hspi) {
-    if (hspi->Instance == SPI3 && audioEventGroup != NULL) {
+    if (hspi->Instance == SPI3 && xAudioTaskHandle != NULL) {
         dbg_cb_cycles = DWT->CYCCNT;
-        osEventFlagsSet(audioEventGroup, EVENT_SPI_FULL);
+        osThreadFlagsSet(xAudioTaskHandle, EVENT_SPI_FULL);
     }
 }
 
@@ -117,10 +120,6 @@ static uint8_t warmup_frames = 10;
 void AudioProcessingTask(void* argument) {
     microphones_frame_cb_t user_callback = (microphones_frame_cb_t)argument;
 
-    if (audioEventGroup == NULL) {
-        audioEventGroup = osEventFlagsNew(NULL);
-    }
-
     uint8_t pcm_10ms_counter = 0;
     bool process_half_buffer = true;
 
@@ -131,11 +130,11 @@ void AudioProcessingTask(void* argument) {
         uint32_t offset = 0;
 
         if (process_half_buffer) {
-            osEventFlagsWait(audioEventGroup, (EVENT_I2S_HALF | EVENT_SPI_HALF), osFlagsWaitAll, osWaitForever);
+            osThreadFlagsWait(EVENT_I2S_HALF | EVENT_SPI_HALF, osFlagsWaitAll, osWaitForever);
             offset = 0;
             process_half_buffer = false;
         } else {
-            osEventFlagsWait(audioEventGroup, (EVENT_I2S_FULL | EVENT_SPI_FULL), osFlagsWaitAll, osWaitForever);
+            osThreadFlagsWait(EVENT_I2S_FULL | EVENT_SPI_FULL, osFlagsWaitAll, osWaitForever);
             offset = 128;
             process_half_buffer = true;
         }

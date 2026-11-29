@@ -1,3 +1,8 @@
+/**
+ * @file microphones.h
+ * @brief Microphone acquisition, IMA ADPCM compression, and telemetry ring-buffer interface.
+ */
+
 #pragma once
 
 #include <stdint.h>
@@ -5,56 +10,66 @@
 #include "stm32f4xx_hal.h"
 #include "flatcc/flatcc.h"
 #include "sensors_builder.h"
+#include "compression.h"
 
 /**
- * Microphone channels mapping
+ * @brief Microphone channel indices.
  */
 #define MIC_RIGHT 0
 #define MIC_LEFT 1
 #define MIC_BACK 2
 #define MIC_FRONT 3
 
-// We are now sending RAW PCM, not ADPCM.
-// 1 frame = 160 samples * 2 bytes = 320 bytes.
-#define PCM_FRAME_BYTES 320
+/** @brief Number of 16-bit PCM samples per 10 ms frame (16 kHz sample rate). */
+#define AUDIO_FRAME_SAMPLES 160U
 
-// 4 usable frames = 40 ms. Size = 4 * 320 = 1280 bytes.
-#define AUDIO_USABLE_FRAMES 8
-#define AUDIO_BUFFER_FRAMES (AUDIO_USABLE_FRAMES + 1)
+/** @brief Size in bytes of one IMA ADPCM compressed frame (4-byte header + 80 payload bytes). */
+#define ADPCM_FRAME_BYTES ADPCM_ENCODED_SIZE(AUDIO_FRAME_SAMPLES)
 
-#define AUDIO_FRAME_PERIOD_MS 10
+/** @brief Number of usable frames stored in the telemetry ring buffer (80 ms capacity). */
+#define AUDIO_USABLE_FRAMES 20U
 
+/** @brief Total ring buffer slots (+1 sentinel slot for lock-free full/empty distinction). */
+#define AUDIO_BUFFER_FRAMES (AUDIO_USABLE_FRAMES + 1U)
+
+/** @brief Duration of a single audio frame in milliseconds. */
+#define AUDIO_FRAME_PERIOD_MS 10U
+
+/** @brief Telemetry sensor ID registered for audio frames. */
 #define SENSOR_ID_AUDIO (7)
 
-// Update AudioFrame_t definition (assuming it's in your header, but adapted here)
+/**
+ * @brief Ring-buffer element holding one IMA ADPCM compressed audio frame and its telemetry metadata.
+ */
 typedef struct {
-    uint8_t pcm_data[PCM_FRAME_BYTES];
+    uint8_t data[ADPCM_FRAME_BYTES];
     uint32_t capture_ms;
     FripuckProtocol_Sensors_AudioMetadata_t metadata;
 } AudioFrame_t;
 
 /**
- * Callback function signature triggered every 10ms when a frame is encoded.
- * @param adpcm_data Pointer to 320 bytes of compressed 4-channel ADPCM data
- * @param pcm_data   Pointer to 640 int16_t samples of uncompressed PCM audio
+ * @brief Callback signature invoked every 10 ms when a new 160-sample PCM frame is ready.
+ * @param raw_bytes   Pointer to raw byte view of the PCM buffer (unused when compressing directly from pcm_samples).
+ * @param pcm_samples Pointer to 160 int16_t PCM samples for the active channel.
  */
-typedef void (*microphones_frame_cb_t)(const uint8_t* adpcm_data, const int16_t* pcm_data);
+typedef void (*microphones_frame_cb_t)(const uint8_t* raw_bytes, const int16_t* pcm_samples);
 
-// TODO: return useful error type
 /**
- * @brief  Initializes the PDM2PCM filter parameters, FreeRTOS primitives, and registers callbacks.
- * @param  cb Optional user callback function triggered every 10ms. Pass NULL if not used.
- * @return true if initialization succeeded, false otherwise.
+ * @brief Initializes PDM2PCM filters, ADPCM encoder state, RTOS primitives, and telemetry registration.
+ * @param hi2s2  Pointer to I2S2 peripheral handle (Right/Left mics).
+ * @param hspi3  Pointer to SPI3 peripheral handle (Front/Back mics).
+ * @param htim9  Pointer to TIM9 handle generating the microphone PDM clock.
+ * @return HAL_OK on success, or negative error code on failure.
  */
 int microphones_init(I2S_HandleTypeDef* hi2s2, SPI_HandleTypeDef* hspi3, TIM_HandleTypeDef* htim9);
 
 /**
- * @brief  Starts hardware clocking (TIM9), DMA streams (I2S2, SPI3), and the FreeRTOS processing task.
- * @return HAL_OK if hardware successfully started, the error code otherwise.
+ * @brief Resets ADPCM state, starts the processing task, enables PDM clock PWM, and starts DMA transfers.
+ * @return HAL_OK if hardware and task started successfully, or HAL/RTOS error code otherwise.
  */
 int microphones_start(void);
 
 /**
- * @brief  Stops DMA transfers and pauses hardware timers.
+ * @brief Stops I2S/SPI DMA streams, halts PDM clock PWM, and terminates the audio processing task.
  */
 void microphones_stop(void);

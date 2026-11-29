@@ -102,6 +102,7 @@ void generic_pack(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int
         }
             // ground
         case 2: {
+            PACK_STRUCT_RING_BUFFER(GroundData, ground);
             break;
         }
             // tof
@@ -119,6 +120,7 @@ void generic_pack(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int
         }
         // imu
         case 6: {
+            PACK_STRUCT_RING_BUFFER(ImuData, imu);
             break;
         }
         // audio_blob
@@ -131,12 +133,12 @@ void generic_pack(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int
 
             for (uint32_t i = 0; i < frames_to_pack; i++) {
                 uint32_t idx = (read_idx + i) % fb_data->max_elem;
-                // Push the 336-byte frame (16-byte state header + 320-byte ADPCM) into the blob vector
-                flatbuffers_uint8_vec_append(builder, buffer[idx].pcm_data, PCM_FRAME_BYTES);
+                uint32_t frame_len = buffer[idx].metadata.length;
+                flatbuffers_uint8_vec_append(builder, buffer[idx].data, frame_len);
 
                 // Point the metadata at this exact chunk in the blob
                 buffer[idx].metadata.offset = current_offset;
-                current_offset += PCM_FRAME_BYTES;
+                current_offset += frame_len;
 
                 // Time of this frame relative to the batch base. The subtraction is done in
                 // wrapping uint32 (ticks wrap after ~49 days) and then clamped to the uint16 field.
@@ -173,9 +175,10 @@ void generic_pack(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int
             break;
     }
 
+    *(fb_data->read_pointer) = (read_idx + frames_to_pack) % fb_data->max_elem;
+
     osMutexRelease(fb_data->data_mutex_id);
     // Commit: these frames are now in the batch. Stale audio is useless, so we don't wait for a send ACK.
-    *(fb_data->read_pointer) = (read_idx + frames_to_pack) % fb_data->max_elem;
 }
 
 struct sensor_info {
@@ -319,7 +322,7 @@ void TelemetryTask(void* argument) {
         un_end_sensors();
 
         // if there is not much data to send, wait a little. If budget is low, wait less
-        uint32_t delay_ms = (budget_remainder > 100) ? MAX_TELEMETRY_DELAY_MS : 2;  // 2ms minimum breather
+        uint32_t delay_ms = (budget_remainder > 100) ? MAX_TELEMETRY_DELAY_MS : 1;  // 1ms minimum breather
         uint32_t next = osKernelGetTickCount() + pdMS_TO_TICKS(delay_ms);
         osDelayUntil(next);
 

@@ -34,11 +34,11 @@ void dcmi_err_cb(DCMI_HandleTypeDef* hdcmi_ptr) { g_error_count++; }
 #define BUFFER_SIZE_BYTES (CAPTURE_WIDTH * CAPTURE_HEIGHT * 2)
 __attribute__((aligned(4))) uint8_t g_camera_buffer[BUFFER_SIZE_BYTES];
 
-void camera_task(void const* argument) {
+void camera_task(void* argument) {
     // Enable camera clock
-    // if (HAL_TIM_PWM_Start(&htim5, TIM_CHANNEL_1) != HAL_OK) {
-    //     Error_Handler();
-    // }
+    if (HAL_TIM_PWM_Start(&htim5, TIM_CHANNEL_1) != HAL_OK) {
+        Error_Handler();
+    }
 
     // Let the clock stabilize
     osDelay(500);
@@ -81,16 +81,37 @@ void camera_task(void const* argument) {
     }
 }
 
-int camera_start(void) {
-    const osThreadAttr_t task_attributes = {
-        .name = "camera task",
-        .stack_size = 1024 * 1,
-        .priority = (osPriority_t)osPriorityNormal,
-    };
+static osThreadId_t camera_task_handle = NULL;
+static const osThreadAttr_t camera_task_attributes = {
+    .name = "camera task",
+    .stack_size = 1024 * 1,
+    .priority = (osPriority_t)osPriorityNormal,
+};
 
-    if (osThreadNew((osThreadFunc_t)camera_task, NULL, &task_attributes) == NULL) {
-        return 1;
+static volatile bool camera_running = false;
+
+int camera_start(void) {
+    if (camera_running) return HAL_OK;  // idempotent
+
+    camera_running = true;
+    camera_task_handle = osThreadNew((osThreadFunc_t)camera_task, NULL, &camera_task_attributes);
+    if (camera_task_handle == NULL) {
+        camera_running = false;
+        return HAL_ERROR;
     }
 
     return HAL_OK;
+}
+
+void camera_stop(void) {
+    camera_running = false;
+
+    if (camera_task_handle != NULL) {
+        vTaskDelete(camera_task_handle);
+        camera_task_handle = NULL;
+    }
+
+    // Stop the pixel clock and any capture in progress so the sensor is idle.
+    HAL_DCMI_Stop(&hdcmi);
+    HAL_TIM_PWM_Stop(&htim5, TIM_CHANNEL_1);
 }

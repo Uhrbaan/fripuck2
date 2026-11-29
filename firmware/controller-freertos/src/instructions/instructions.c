@@ -18,6 +18,7 @@
 #include "ground/ground.h"
 #include "encoder/encoder.h"
 #include "microphones/microphones.h"
+#include "camera/camera.h"
 
 /* One lifecycle entry per hardware module driven by the enable mask. A module is
  * started when its mask bit appears and stopped when it disappears; bits whose
@@ -69,6 +70,14 @@ static void stop_tof(uint32_t mask) {
     (void)mask;
     tof_stop();
 }
+static int start_camera(uint32_t mask) {
+    (void)mask;
+    return camera_start();
+}
+static void stop_camera(uint32_t mask) {
+    (void)mask;
+    camera_stop();
+}
 
 /* Modules that should be running but whose start failed. They are retried on
  * every later command instead of being torn down and recreated. */
@@ -119,7 +128,7 @@ static const struct module_lifecycle module_table[] = {
     {"mode_selector", MASK_MODE_SELECTOR, NULL, NULL},
     {"ir_receiver", MASK_IR_RECEIVER, NULL, NULL},
     {"battery", MASK_BATTERY, NULL, NULL},
-    {"camera", MASK_CAMERA, NULL, NULL},
+    {"camera", MASK_CAMERA, start_camera, stop_camera},
     {"motors", MASK_MOTORS, NULL, NULL},
 };
 #define MODULE_TABLE_SIZE (sizeof(module_table) / sizeof(module_table[0]))

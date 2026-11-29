@@ -70,6 +70,14 @@ static void stop_tof(uint32_t mask) {
     (void)mask;
     tof_stop();
 }
+static int start_motors(uint32_t mask) {
+    (void)mask;
+    return motors_start();
+}
+static void stop_motors(uint32_t mask) {
+    (void)mask;
+    motors_stop();
+}
 static int start_camera(uint32_t mask) {
     (void)mask;
     return camera_start();
@@ -129,7 +137,7 @@ static const struct module_lifecycle module_table[] = {
     {"ir_receiver", MASK_IR_RECEIVER, NULL, NULL},
     {"battery", MASK_BATTERY, NULL, NULL},
     {"camera", MASK_CAMERA, start_camera, stop_camera},
-    {"motors", MASK_MOTORS, NULL, NULL},
+    {"motors", MASK_MOTORS, start_motors, stop_motors},
 };
 #define MODULE_TABLE_SIZE (sizeof(module_table) / sizeof(module_table[0]))
 

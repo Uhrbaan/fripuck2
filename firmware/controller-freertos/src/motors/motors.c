@@ -224,11 +224,31 @@ static const osThreadAttr_t motion_control_attributes = {
 
 void motion_control_task(void* argument);
 
+bool motors_motion_task_running(void) { return motion_control_task_handle != NULL; }
+
 void motors_ensure_motion_task(void) {
     if (motion_control_task_handle != NULL) return;
     if (trajectory_queue == NULL) return;
 
     motion_control_task_handle = osThreadNew(motion_control_task, NULL, &motion_control_attributes);
+}
+
+int motors_start(void) {
+    if (motion_control_task_handle == NULL) motors_ensure_motion_task();
+    return (motion_control_task_handle != NULL) ? HAL_OK : HAL_ERROR;
+}
+
+void motors_stop(void) {
+    // Stop both wheels first so the robot does not keep gliding while the task
+    // is torn down.
+    robot_set_velocity(0.0f, 0.0f);
+
+    if (motion_control_task_handle != NULL) {
+        vTaskDelete(motion_control_task_handle);
+        motion_control_task_handle = NULL;
+    }
+
+    if (trajectory_queue != NULL) xQueueReset(trajectory_queue);
 }
 
 void motion_control_task(void* argument) {

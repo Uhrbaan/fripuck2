@@ -34,7 +34,6 @@ void motor_set_speed(enum motor_name motor_number, uint16_t steps_per_second);
 void motor_set_direction(enum motor_name motor_number, bool reversed);
 int32_t motor_get_steps(enum motor_name motor_number);
 void motor_register_step_callback(motor_step_cb_t callback);
-void motors_ensure_motion_task(void);
 void start_trajectory(float distance, float speed, float radius, float accel, float decel, bool notify,
                       bool synchronous);
 /**
@@ -45,6 +44,15 @@ void start_trajectory(float distance, float speed, float radius, float accel, fl
  * the robot stays idle until it is actually driven.
  */
 void motors_ensure_motion_task(void);
+
+/** @brief Starts the motion control task (idempotent). Motors must be initialised. */
+int motors_start(void);
+
+/** @brief Stops both wheels, deletes the motion task and drops queued trajectories. */
+void motors_stop(void);
+
+/** @brief True while the motion control task exists. */
+bool motors_motion_task_running(void);
 
 /**
  * @brief Enqueues a new motion trajectory for the robot to execute.

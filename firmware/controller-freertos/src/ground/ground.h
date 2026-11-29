@@ -4,5 +4,6 @@
 #include "sensors_builder.h"
 
 int ground_start(void* argument);
+void ground_stop(void);
 
 #endif

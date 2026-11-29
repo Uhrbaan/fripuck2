@@ -107,21 +107,21 @@ void StartDefaultTask(void* argument) {
     // osThreadNew(motion_control_task, NULL, &motionTask_attributes);
     err = proximity_start(&htim2, &hadc1);
     if (err != 0) set_led(4, true);
-    // err = imu_start();
-    // if (err != 0) set_led(4, true);
+    err = imu_start();
+    if (err != 0) set_led(4, true);
     // Create the queue/handler before arming UART RX, otherwise a packet arriving
     // in the window between uart_init() and start_instruction_handler() is dropped
     // (xQueueSendFromISR on a NULL queue).
     start_instruction_handler(10);
     uart_init(&huart3, prepare_and_send_instruction);
-    // err = ground_start(NULL);
-    // if (err != 0) set_led(5, true);
+    err = ground_start(NULL);
+    if (err != 0) set_led(5, true);
     tof_start_task(NULL);
     telemetry_start_task(NULL);
 
-    // err = microphones_init(&hi2s2, &hspi3, &htim9);
-    // assert(err == 0);
-    // microphones_start();
+    err = microphones_init(&hi2s2, &hspi3, &htim9);
+    assert(err == 0);
+    microphones_start();
 
     // bb_scan();
     // xclk_test();

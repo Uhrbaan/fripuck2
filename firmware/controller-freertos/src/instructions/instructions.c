@@ -126,8 +126,13 @@ static void apply_microphones(const uint32_t mask) {
         if ((wanted & channel_masks[i]) == (previous & channel_masks[i])) continue;
 
         if (wanted & channel_masks[i]) {
-            // Each channel owns a ring buffer and a telemetry id.
-            if (!microphones_register_channel(channels[i], SENSOR_ID_AUDIO + (int)i)) {
+            // Each channel owns a ring buffer; telemetry packs them all at once.
+            if (!microphones_open_channel(channels[i])) {
+                failed_mask |= channel_masks[i];
+                continue;
+            }
+            if (microphones_start_audio_stream() != HAL_OK) {
+                microphones_close_channel(channels[i]);
                 failed_mask |= channel_masks[i];
                 continue;
             }
@@ -135,13 +140,16 @@ static void apply_microphones(const uint32_t mask) {
             failed_mask &= ~channel_masks[i];
         } else {
             mic_channel_disable(channels[i]);
-            microphones_unregister_channel(channels[i]);
+            microphones_close_channel(channels[i]);
             failed_mask &= ~channel_masks[i];
         }
     }
 
     active_mics = wanted & ~failed_mask;
-    if (active_mics == 0) microphones_stop();
+    if (active_mics == 0) {
+        microphones_stop();
+        microphones_stop_audio_stream();
+    }
 }
 
 static const struct module_lifecycle module_table[] = {

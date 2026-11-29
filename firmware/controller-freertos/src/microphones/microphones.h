@@ -11,6 +11,7 @@
 #include "flatcc/flatcc.h"
 #include "sensors_builder.h"
 #include "compression.h"
+#include "cmsis_os.h"
 
 /**
  * @brief Microphone channel indices.
@@ -38,16 +39,6 @@ bool mic_channel_enable(enum mic_channel channel);
 /** @brief Disables one channel; its frames stop being queued for telemetry. */
 void mic_channel_disable(enum mic_channel channel);
 
-/** @brief Registers one channel with telemetry under its own sensor id (its own ring buffer).
- * Called when the channel is enabled; returns false on failure. */
-bool microphones_register_channel(enum mic_channel channel, int telemetry_id);
-
-/** @brief Unregisters one channel from telemetry and clears its ring buffer. */
-void microphones_unregister_channel(enum mic_channel channel);
-
-/** @brief Frames dropped (ring full) per channel since boot; a debug aid. */
-extern volatile uint32_t audio_frames_dropped[MIC_CHANNEL_COUNT];
-
 /** @brief Number of 16-bit PCM samples per 10 ms frame (16 kHz sample rate). */
 #define AUDIO_FRAME_SAMPLES 160U
 
@@ -63,9 +54,11 @@ extern volatile uint32_t audio_frames_dropped[MIC_CHANNEL_COUNT];
 /** @brief Duration of a single audio frame in milliseconds. */
 #define AUDIO_FRAME_PERIOD_MS 10U
 
-/** @brief Telemetry sensor id of the first audio channel; the others follow (right, left, front, back). */
+/** @brief Telemetry sensor id of the audio stream (all channels travel together). */
 #define SENSOR_ID_AUDIO (7)
-#define SENSOR_ID_AUDIO_COUNT (4)
+
+/** @brief Upper bound on the audio frames a single packet can carry (telemetry flag array size). */
+#define MAX_AUDIO_FRAMES_PER_PACKET (AUDIO_BUFFER_FRAMES)
 
 /**
  * @brief Ring-buffer element holding one IMA ADPCM compressed audio frame and its telemetry metadata.
@@ -75,6 +68,48 @@ typedef struct {
     uint32_t capture_ms;
     FripuckProtocol_Sensors_AudioMetadata_t metadata;
 } AudioFrame_t;
+
+/**
+ * @brief One microphone channel as seen by the telemetry packer.
+ *
+ * All channels travel in the same packet, so the telemetry side owns the whole
+ * audio stream. For each active channel it takes the channel mutex, reads
+ * `buffer[*read_pointer .. *write_pointer[`, then advances `*read_pointer`.
+ * `buffer`, `read_pointer` and `write_pointer` point into the microphones module
+ * and stay valid as long as the channel is registered.
+ */
+struct mic_pack_view {
+    osMutexId_t mutex;
+    const AudioFrame_t* buffer;
+    uint32_t* read_pointer;
+    const uint32_t* write_pointer;
+    uint32_t max_elem;
+    FripuckProtocol_Sensors_AudioChannel_enum_t flatbuffer_channel;
+};
+
+/** @brief Opens a channel for telemetry (mutex + cleared ring buffer). Returns false on bad channel. */
+bool microphones_open_channel(enum mic_channel channel);
+
+/** @brief Closes a channel (stops queueing its frames and clears its ring buffer). */
+void microphones_close_channel(enum mic_channel channel);
+
+/** @brief Registers the single telemetry sensor that carries every audio channel. Idempotent. */
+int microphones_start_audio_stream(void);
+
+/** @brief Unregisters the audio telemetry sensor. */
+void microphones_stop_audio_stream(void);
+
+/** @brief Number of existing microphone channels (== MIC_CHANNEL_COUNT). */
+uint32_t mic_channel_count(void);
+
+/** @brief True if the channel is enabled and has a registered ring buffer. */
+bool mic_channel_active(enum mic_channel channel);
+
+/** @brief Fills `view` for an active channel. Returns false for an inactive/invalid channel. */
+bool mic_channel_view(enum mic_channel channel, struct mic_pack_view* view);
+
+/** @brief Frames dropped (ring full) per channel since boot; a debug aid. */
+extern volatile uint32_t audio_frames_dropped[MIC_CHANNEL_COUNT];
 
 /**
  * @brief Callback signature invoked every 10 ms when a new 160-sample PCM frame is ready.

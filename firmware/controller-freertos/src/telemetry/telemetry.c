@@ -54,43 +54,152 @@
         ns(SensorBatch_##FIELD##_add)(builder, ns(TYPE##_vec_end)(builder));                \
     } while (0)
 
-/**
- * Same ring-buffer walk as PACK_STRUCT_RING_BUFFER, for sensors whose samples are
- * blobs (audio, video): each element carries a length-prefixed byte payload plus an
- * AudioMetadata-style struct describing it.
- *
- * TYPE     ring-buffer element type, e.g. AudioFrame_t
- * BLOB     SensorBatch field holding the concatenated payload, e.g. audio_channel_right
- * METADATA SensorBatch field holding the [struct] descriptors, e.g. audio_metadata
- *
- * The blob is built first; each element's metadata is then written with an offset
- * relative to the start of that blob and a timestamp relative to base_timestamp.
- */
-#define PACK_BLOB_RING_BUFFER(TYPE, BLOB, METADATA)                                                    \
-    do {                                                                                               \
-        TYPE* src = (TYPE*)fb_data->buffer;                                                            \
-        uint32_t blob_offset = 0;                                                                      \
-        ns(SensorBatch_##BLOB##_start)(builder);                                                       \
-        for (uint32_t i = 0; i < frames_to_pack; i++) {                                                \
-            uint32_t idx = (read_idx + i) % fb_data->max_elem;                                         \
-            const TYPE* frame = &src[idx];                                                             \
-            flatbuffers_uint8_vec_append(builder, frame->data, frame->metadata.length);                \
-            src[idx].metadata.offset = blob_offset;                                                    \
-            blob_offset += frame->metadata.length;                                                     \
-            /* Wrapping 32-bit subtraction: tick counters wrap after ~49 days, then clamp to uint16. */ \
-            int64_t delta = (int64_t)(frame->capture_ms - (uint32_t)base_timestamp);                   \
-            if (delta < 0) delta = 0;  /* base was chosen newer than this frame */                     \
-            if (delta > 0xFFFF) delta = 0xFFFF;                                                        \
-            src[idx].metadata.timestamp_offset = (uint16_t)delta;                                      \
-        }                                                                                              \
-        ns(SensorBatch_##BLOB##_end)(builder);                                                         \
-        ns(SensorBatch_##METADATA##_start)(builder);                                                   \
-        for (uint32_t i = 0; i < frames_to_pack; i++) {                                                \
-            uint32_t idx = (read_idx + i) % fb_data->max_elem;                                         \
-            ns(AudioMetadata_vec_push)(builder, &src[idx].metadata);                                  \
-        }                                                                                              \
-        ns(SensorBatch_##METADATA##_end)(builder);                                                     \
+/* Audio travels as one logical sensor: every enabled channel is packed into the
+ * same packet, each channel's frames in its own SensorBatch audio_channel_* blob,
+ * plus one shared audio_metadata vector. It cannot use the generic per-sensor
+ * macro: SensorBatch is a table and a field may only be written once per packet. */
+
+/** @brief Appends the frames owned by `channel` to `blob_field`, filling the metadata vector. */
+#define AUDIO_PACK_CHANNEL(blob_field, channel, n_frames)                                          \
+    do {                                                                                           \
+        ns(SensorBatch_##blob_field##_start)(builder);                                             \
+        uint32_t blob_offset = 0;                                                                  \
+        for (uint32_t k = 0; k < (n_frames); k++) {                                                \
+            if (owners[k] != (channel)) continue;                                                  \
+            AudioFrame_t* frame = (AudioFrame_t*)frames[k];                                        \
+            flatbuffers_uint8_vec_append(builder, frame->data, frame->metadata.length);            \
+            frame->metadata.offset = blob_offset;                                                  \
+            blob_offset += frame->metadata.length;                                                 \
+        }                                                                                          \
+        ns(SensorBatch_##blob_field##_end)(builder);                                               \
     } while (0)
+
+/**
+ * Packs the audio sensor: one packet carries every enabled microphone channel.
+ *
+ * MAX_AUDIO_BYTES_PER_PACKET caps what audio takes from a packet, so the other
+ * sensors always keep their share. The audio sensor has no ring buffer of its own
+ * (fb_data->buffer == NULL): it walks the per-channel buffers of the microphones
+ * module round-robin and advances their read pointers.
+ */
+void pack_audio(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int32_t budget, uint32_t* bytes_written,
+                uint64_t base_timestamp) {
+    (void)fb_data;
+    const int32_t available_budget = (budget < MAX_AUDIO_BYTES_PER_PACKET) ? budget : MAX_AUDIO_BYTES_PER_PACKET;
+    *bytes_written = 0;
+
+    // Take every active channel: lock it and remember where its frames start.
+    struct mic_pack_view views[MIC_CHANNEL_COUNT];
+    uint32_t start_read[MIC_CHANNEL_COUNT] = {0};
+    uint32_t remaining[MIC_CHANNEL_COUNT] = {0};
+    uint32_t channels = 0;
+
+    for (uint32_t ch = 0; ch < mic_channel_count(); ch++) {
+        struct mic_pack_view v;
+        if (!mic_channel_view((enum mic_channel)ch, &v)) continue;
+        if (osMutexAcquire(v.mutex, osWaitForever) != osOK) continue;
+
+        uint32_t rd = *v.read_pointer;
+        uint32_t wr = *v.write_pointer;
+        uint32_t avail = (wr >= rd) ? (wr - rd) : (v.max_elem - rd + wr);
+        if (avail == 0) {
+            osMutexRelease(v.mutex);
+            continue;
+        }
+
+        views[channels] = v;
+        start_read[channels] = rd;
+        remaining[channels] = avail;
+        channels++;
+    }
+
+    if (channels == 0) {
+        return;
+    }
+
+    // Round-robin collection keeps the channels in step: one frame of each, repeat.
+    const AudioFrame_t* frames[MAX_AUDIO_FRAMES_PER_PACKET];
+    int8_t owners[MAX_AUDIO_FRAMES_PER_PACKET];
+    uint32_t taken[MIC_CHANNEL_COUNT] = {0};
+    uint32_t count = 0;
+    int32_t used = 0;
+
+    bool progress = true;
+    while (progress && count < MAX_AUDIO_FRAMES_PER_PACKET) {
+        progress = false;
+        for (uint32_t i = 0; i < channels && count < MAX_AUDIO_FRAMES_PER_PACKET; i++) {
+            if (taken[i] >= remaining[i]) continue;
+            uint32_t idx = (start_read[i] + taken[i]) % views[i].max_elem;
+            const AudioFrame_t* frame = &views[i].buffer[idx];
+            int32_t size = (int32_t)sizeof(ns(AudioMetadata_t)) + (int32_t)frame->metadata.length;
+            if (used + size > available_budget) {
+                progress = false;  // budget full: the rest goes in the next packet
+                break;
+            }
+            frames[count] = frame;
+            owners[count] = (int8_t)i;
+            taken[i]++;
+            used += size;
+            count++;
+            progress = true;
+        }
+        if (progress) {
+            bool any_left = false;
+            for (uint32_t i = 0; i < channels; i++) any_left |= taken[i] < remaining[i];
+            progress = any_left;
+        }
+    }
+
+    if (count == 0) {
+        for (uint32_t i = 0; i < channels; i++) osMutexRelease(views[i].mutex);
+        return;
+    }
+
+    // One blob per channel (empty ones are skipped), then the single metadata vector.
+    const uint32_t n_frames = count;
+    for (uint32_t i = 0; i < channels; i++) {
+        bool has = false;
+        for (uint32_t k = 0; k < n_frames; k++) has |= (owners[k] == (int8_t)i);
+        if (!has) continue;
+        switch (views[i].flatbuffer_channel) {
+            case FripuckProtocol_Sensors_AudioChannel_Right:
+                AUDIO_PACK_CHANNEL(audio_channel_right, (int8_t)i, n_frames);
+                break;
+            case FripuckProtocol_Sensors_AudioChannel_Left:
+                AUDIO_PACK_CHANNEL(audio_channel_left, (int8_t)i, n_frames);
+                break;
+            case FripuckProtocol_Sensors_AudioChannel_Front:
+                AUDIO_PACK_CHANNEL(audio_channel_front, (int8_t)i, n_frames);
+                break;
+            case FripuckProtocol_Sensors_AudioChannel_Back:
+                AUDIO_PACK_CHANNEL(audio_channel_back, (int8_t)i, n_frames);
+                break;
+            default:
+                break;
+        }
+    }
+
+    ns(SensorBatch_audio_metadata_start)(builder);
+    for (uint32_t k = 0; k < n_frames; k++) {
+        // metadata.offset was filled in by the blob pass above.
+        AudioFrame_t* frame = (AudioFrame_t*)frames[k];
+        // Wrapping 32-bit subtraction: tick counters wrap after ~49 days, clamp to uint16.
+        int64_t delta = (int64_t)(frame->capture_ms - (uint32_t)base_timestamp);
+        if (delta < 0) delta = 0;  // base was chosen newer than this frame
+        if (delta > 0xFFFF) delta = 0xFFFF;
+        frame->metadata.timestamp_offset = (uint16_t)delta;
+        ns(AudioMetadata_vec_push)(builder, &frame->metadata);
+    }
+    ns(SensorBatch_audio_metadata_end)(builder);
+
+    // Commit: advance every channel by the frames we took.
+    for (uint32_t i = 0; i < channels; i++) {
+        *views[i].read_pointer = (start_read[i] + taken[i]) % views[i].max_elem;
+        osMutexRelease(views[i].mutex);
+    }
+
+    *bytes_written = (uint32_t)used;
+}
 
 static flatcc_builder_t builder;
 
@@ -99,9 +208,18 @@ static flatcc_builder_t builder;
  * (built from back))
  * FIXME: Description
  */
+void pack_audio(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int32_t budget, uint32_t* bytes_written,
+                uint64_t base_timestamp);
+
 void generic_pack(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int32_t budget, uint32_t* bytes_written,
                   uint64_t base_timestamp) {
     *bytes_written = 0;
+
+    // Audio has no ring buffer of its own: it walks the microphone channels.
+    if (fb_data->id == SENSOR_ID_AUDIO) {
+        pack_audio(builder, fb_data, budget, bytes_written, base_timestamp);
+        return;
+    }
 
     osMutexAcquire(fb_data->data_mutex_id, osWaitForever);
 
@@ -162,23 +280,7 @@ void generic_pack(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int
             PACK_STRUCT_RING_BUFFER(ImuData, imu);
             break;
         }
-        // One audio stream per microphone, each with its own ring buffer/id.
-        case SENSOR_ID_AUDIO + 0: {  // microphone right (id 7)
-            PACK_BLOB_RING_BUFFER(AudioFrame_t, audio_channel_right, audio_metadata);
-            break;
-        }
-        case SENSOR_ID_AUDIO + 1: {  // microphone left (id 8)
-            PACK_BLOB_RING_BUFFER(AudioFrame_t, audio_channel_left, audio_metadata);
-            break;
-        }
-        case SENSOR_ID_AUDIO + 2: {  // microphone front (id 9)
-            PACK_BLOB_RING_BUFFER(AudioFrame_t, audio_channel_front, audio_metadata);
-            break;
-        }
-        case SENSOR_ID_AUDIO + 3: {  // microphone back (id 10)
-            PACK_BLOB_RING_BUFFER(AudioFrame_t, audio_channel_back, audio_metadata);
-            break;
-        }
+        // audio (ids 7..10) is packed by pack_audio() above, as one sensor.
         // video_blob
         case 11: {
             break;
@@ -206,7 +308,7 @@ struct sensor_info {
     struct sensor_fb_data fb_data;
 };
 
-#define TELEMETRY_SENSOR_LIST_SIZE 10
+#define TELEMETRY_SENSOR_LIST_SIZE 16
 struct sensor_info registered_sensors[TELEMETRY_SENSOR_LIST_SIZE] = {0};
 
 int register_sensor(telemetry_sensor_id* out, float priority, float age_step, struct sensor_fb_data fb_data) {
@@ -267,7 +369,6 @@ int32_t pack_loop(flatcc_builder_t* builder, int32_t budget, uint64_t base_times
     uint32_t start_time = HAL_GetTick();
     uint32_t elapsed_time = HAL_GetTick() - start_time;
     uint32_t sensors_packed = 0;
-    int32_t audio_budget = MAX_AUDIO_BYTES_PER_PACKET;
 
     for (; budget > 0 && elapsed_time < MAX_TELEMETRY_DELAY_MS;) {
         elapsed_time = HAL_GetTick() - start_time;
@@ -281,23 +382,9 @@ int32_t pack_loop(flatcc_builder_t* builder, int32_t budget, uint64_t base_times
             if (elapsed_time >= MAX_TELEMETRY_DELAY_MS) break;  // truly nothing, send empty or skip
             continue;
         }
-        // Audio is a continuous stream: cap what it takes from a packet so the
-        // other sensors always get their share.
-        const bool is_audio = s->fb_data.id >= SENSOR_ID_AUDIO && s->fb_data.id < SENSOR_ID_AUDIO + SENSOR_ID_AUDIO_COUNT;
-        int32_t available = budget;
-        if (is_audio) {
-            available = (audio_budget < budget) ? audio_budget : budget;
-            if (available <= 0) {
-                s->age = 0;
-                s->ended = true;  // audio quota spent, wait for the next packet
-                continue;
-            }
-        }
-
         uint32_t bytes_written = 0;
-        generic_pack(builder, &s->fb_data, available, &bytes_written, base_timestamp);
+        generic_pack(builder, &s->fb_data, budget, &bytes_written, base_timestamp);
         budget -= bytes_written;
-        if (is_audio) audio_budget -= (int32_t)bytes_written;
 
         // FIXME: smarter age adjustment
         s->age = 0;

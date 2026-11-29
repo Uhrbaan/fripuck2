@@ -19,6 +19,8 @@ static SPI_HandleTypeDef* spi3_handle = NULL;
 static TIM_HandleTypeDef* tim9_handle = NULL;
 
 volatile bool microphones_running = false;
+static bool audio_sensor_registered = false;
+static telemetry_sensor_id audio_sensor_id = 0;
 
 /* Bitmask of enabled channels (bit i == enum mic_channel i). */
 static volatile uint32_t enabled_channels_mask = 0;
@@ -40,7 +42,6 @@ struct mic_stream {
     osMutexId_t mutex;
     adpcm_state_t encoder;
     bool sensor_registered;
-    telemetry_sensor_id sensor_id;
 };
 
 static struct mic_stream streams[MIC_CHANNEL_COUNT] = {
@@ -83,44 +84,49 @@ static void stream_ring_clear(struct mic_stream* s) {
     memset(s->buffer, 0, sizeof(s->buffer));
 }
 
-/** @brief Registers one channel with the telemetry service, using its own ring buffer and id. */
-static int stream_register(struct mic_stream* s, int id) {
+/** @brief Brings one channel online: creates its mutex and resets its ring buffer/encoder. */
+static int stream_open(struct mic_stream* s) {
     if (s->mutex == NULL) {
         static const osMutexAttr_t mutex_attr = {"audio_data_mutex", osMutexRecursive | osMutexPrioInherit, NULL, 0};
         s->mutex = osMutexNew(&mutex_attr);
         if (s->mutex == NULL) return HAL_ERROR;
     }
 
+    osMutexAcquire(s->mutex, osWaitForever);
     stream_ring_clear(s);
+    osMutexRelease(s->mutex);
     adpcm_init(&s->encoder);
-
-    int err = register_sensor(&s->sensor_id, 10.0, 0.5,
-                              (struct sensor_fb_data){
-                                  .align = 2,
-                                  .elem_size = sizeof(AudioFrame_t),
-                                  .max_elem = AUDIO_BUFFER_FRAMES,
-                                  .data_mutex_id = s->mutex,
-                                  .buffer = s->buffer,
-                                  .read_pointer = &s->read_ptr,
-                                  .write_pointer = &s->write_ptr,
-                                  .id = id,
-                              });
-    if (err != HAL_OK) return HAL_ERROR;
 
     s->sensor_registered = true;
     return HAL_OK;
 }
 
-static void stream_unregister(struct mic_stream* s) {
-    if (s->sensor_registered) {
-        unregister_sensor(s->sensor_id);
-        s->sensor_registered = false;
-    }
+static void stream_close(struct mic_stream* s) {
+    s->sensor_registered = false;
     if (s->mutex != NULL) {
         osMutexAcquire(s->mutex, osWaitForever);
         stream_ring_clear(s);
         osMutexRelease(s->mutex);
     }
+}
+
+uint32_t mic_channel_count(void) { return MIC_CHANNEL_COUNT; }
+
+bool mic_channel_active(enum mic_channel channel) {
+    if (channel < 0 || channel >= MIC_CHANNEL_COUNT) return false;
+    return streams[channel].sensor_registered;
+}
+
+bool mic_channel_view(enum mic_channel channel, struct mic_pack_view* view) {
+    if (view == NULL || !mic_channel_active(channel)) return false;
+    struct mic_stream* s = &streams[channel];
+    view->mutex = s->mutex;
+    view->buffer = s->buffer;
+    view->read_pointer = &s->read_ptr;
+    view->write_pointer = &s->write_ptr;
+    view->max_elem = AUDIO_BUFFER_FRAMES;
+    view->flatbuffer_channel = s->flatbuffer_channel;
+    return true;
 }
 
 int microphones_init(I2S_HandleTypeDef* hi2s2, SPI_HandleTypeDef* hspi3, TIM_HandleTypeDef* htim9) {
@@ -198,19 +204,45 @@ void microphones_stop(void) {
         }
     }
 
-    for (int i = 0; i < MIC_CHANNEL_COUNT; i++) {
-        stream_unregister(&streams[i]);
-    }
+    // Channels are intentionally left open (mutex + buffer) so a restart can
+    // re-enable them without reallocating; their rings were cleared above.
 }
 
-bool microphones_register_channel(enum mic_channel channel, int telemetry_id) {
+bool microphones_open_channel(enum mic_channel channel) {
     if (channel < 0 || channel >= MIC_CHANNEL_COUNT) return false;
-    return stream_register(&streams[channel], telemetry_id) == HAL_OK;
+    return stream_open(&streams[channel]) == HAL_OK;
 }
 
-void microphones_unregister_channel(enum mic_channel channel) {
+void microphones_close_channel(enum mic_channel channel) {
     if (channel < 0 || channel >= MIC_CHANNEL_COUNT) return;
-    stream_unregister(&streams[channel]);
+    stream_close(&streams[channel]);
+}
+
+int microphones_start_audio_stream(void) {
+    // One telemetry sensor covers all channels: the packer walks them itself.
+    if (audio_sensor_registered) return HAL_OK;
+
+    int err = register_sensor(&audio_sensor_id, 10.0, 0.5,
+                              (struct sensor_fb_data){
+                                  .align = 2,
+                                  .elem_size = sizeof(AudioFrame_t),
+                                  .max_elem = 0,  // unused: the audio packer walks per-channel buffers
+                                  .data_mutex_id = NULL,
+                                  .buffer = NULL,
+                                  .read_pointer = NULL,
+                                  .write_pointer = NULL,
+                                  .id = SENSOR_ID_AUDIO,
+                              });
+    if (err != HAL_OK) return HAL_ERROR;
+    audio_sensor_registered = true;
+    return HAL_OK;
+}
+
+void microphones_stop_audio_stream(void) {
+    if (audio_sensor_registered) {
+        unregister_sensor(audio_sensor_id);
+        audio_sensor_registered = false;
+    }
 }
 
 /**

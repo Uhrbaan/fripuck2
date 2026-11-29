@@ -66,7 +66,7 @@ class Robot(TransportMixin, ProtocolMixin, MotionMixin, LedMixin, PeripheralMixi
         robot = Robot("192.168.2.214")
         robot.connect(cm)
     
-        robot.set_modules(tof=True, motors=True)
+        robot.set_modules(tof=True, motors=True)   # nothing runs until this call
         robot.move(0.5, 0.2)
     
         while robot.connected:

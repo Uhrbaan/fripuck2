@@ -24,10 +24,17 @@ class PeripheralMixin:
         This is the main power-saving knob: sensor modules that are not enabled do
         not produce data, so no samples arrive in the corresponding buffer.
 
+        **Nothing is running at boot.** The first ``set_modules`` call of a script
+        is what turns things on, so list every module the script needs in it.
+
+        The four microphones have one bit each (``mic_right``, ``mic_left``,
+        ``mic_front``, ``mic_back``): each streams a lot of data, enable only the
+        channels you use. ``motors`` is needed for ``move``/``drive`` to run.
+
         Available modules: ``mode_selector``, ``ir_receiver``, ``battery``,
         ``proximity``, ``led_1``, ``led_3``, ``led_5``, ``led_7``, ``body_led``,
         ``front_led``, ``tof``, ``imu``, ``camera``, ``motors``, ``ground``,
-        ``encoders``.
+        ``encoders``, ``mic_right``, ``mic_left``, ``mic_front``, ``mic_back``.
 
         .. note::
             The firmware's Lua API calls the ring LEDs ``ring_led_1`` ...

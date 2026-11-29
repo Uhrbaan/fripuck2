@@ -54,6 +54,44 @@
         ns(SensorBatch_##FIELD##_add)(builder, ns(TYPE##_vec_end)(builder));                \
     } while (0)
 
+/**
+ * Same ring-buffer walk as PACK_STRUCT_RING_BUFFER, for sensors whose samples are
+ * blobs (audio, video): each element carries a length-prefixed byte payload plus an
+ * AudioMetadata-style struct describing it.
+ *
+ * TYPE     ring-buffer element type, e.g. AudioFrame_t
+ * BLOB     SensorBatch field holding the concatenated payload, e.g. audio_channel_right
+ * METADATA SensorBatch field holding the [struct] descriptors, e.g. audio_metadata
+ *
+ * The blob is built first; each element's metadata is then written with an offset
+ * relative to the start of that blob and a timestamp relative to base_timestamp.
+ */
+#define PACK_BLOB_RING_BUFFER(TYPE, BLOB, METADATA)                                                    \
+    do {                                                                                               \
+        TYPE* src = (TYPE*)fb_data->buffer;                                                            \
+        uint32_t blob_offset = 0;                                                                      \
+        ns(SensorBatch_##BLOB##_start)(builder);                                                       \
+        for (uint32_t i = 0; i < frames_to_pack; i++) {                                                \
+            uint32_t idx = (read_idx + i) % fb_data->max_elem;                                         \
+            const TYPE* frame = &src[idx];                                                             \
+            flatbuffers_uint8_vec_append(builder, frame->data, frame->metadata.length);                \
+            src[idx].metadata.offset = blob_offset;                                                    \
+            blob_offset += frame->metadata.length;                                                     \
+            /* Wrapping 32-bit subtraction: tick counters wrap after ~49 days, then clamp to uint16. */ \
+            int64_t delta = (int64_t)(frame->capture_ms - (uint32_t)base_timestamp);                   \
+            if (delta < 0) delta = 0;  /* base was chosen newer than this frame */                     \
+            if (delta > 0xFFFF) delta = 0xFFFF;                                                        \
+            src[idx].metadata.timestamp_offset = (uint16_t)delta;                                      \
+        }                                                                                              \
+        ns(SensorBatch_##BLOB##_end)(builder);                                                         \
+        ns(SensorBatch_##METADATA##_start)(builder);                                                   \
+        for (uint32_t i = 0; i < frames_to_pack; i++) {                                                \
+            uint32_t idx = (read_idx + i) % fb_data->max_elem;                                         \
+            ns(AudioMetadata_vec_push)(builder, &src[idx].metadata);                                  \
+        }                                                                                              \
+        ns(SensorBatch_##METADATA##_end)(builder);                                                     \
+    } while (0)
+
 static flatcc_builder_t builder;
 
 /**
@@ -116,6 +154,7 @@ void generic_pack(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int
         }
         // encoder
         case 5: {
+            PACK_STRUCT_RING_BUFFER(EncoderData, encoder);
             break;
         }
         // imu
@@ -125,37 +164,7 @@ void generic_pack(flatcc_builder_t* builder, struct sensor_fb_data* fb_data, int
         }
         // audio_blob
         case 7: {
-            AudioFrame_t* buffer = (AudioFrame_t*)fb_data->buffer;
-
-            // PASS 1: Build the [uint8] audio_blob and finalize each frame's metadata
-            uint16_t current_offset = 0;
-            ns(SensorBatch_audio_channel_right_start)(builder);
-
-            for (uint32_t i = 0; i < frames_to_pack; i++) {
-                uint32_t idx = (read_idx + i) % fb_data->max_elem;
-                uint32_t frame_len = buffer[idx].metadata.length;
-                flatbuffers_uint8_vec_append(builder, buffer[idx].data, frame_len);
-
-                // Point the metadata at this exact chunk in the blob
-                buffer[idx].metadata.offset = current_offset;
-                current_offset += frame_len;
-
-                // Time of this frame relative to the batch base. The subtraction is done in
-                // wrapping uint32 (ticks wrap after ~49 days) and then clamped to the uint16 field.
-                int32_t delta = (int32_t)(buffer[idx].capture_ms - (uint32_t)base_timestamp);
-                if (delta < 0) delta = 0;  // base was chosen newer than this frame; see notes
-                if (delta > 0xFFFF) delta = 0xFFFF;
-                buffer[idx].metadata.timestamp_offset = (uint16_t)delta;
-            }
-            ns(SensorBatch_audio_channel_right_end)(builder);
-
-            // PASS 2: Build the [AudioMetadata] struct vector
-            ns(SensorBatch_audio_metadata_start)(builder);
-            for (uint32_t i = 0; i < frames_to_pack; i++) {
-                uint32_t idx = (read_idx + i) % fb_data->max_elem;
-                ns(AudioMetadata_vec_push)(builder, &buffer[idx].metadata);
-            }
-            ns(SensorBatch_audio_metadata_end)(builder);
+            PACK_BLOB_RING_BUFFER(AudioFrame_t, audio_channel_right, audio_metadata);
             break;
         }
         // audio_metadata

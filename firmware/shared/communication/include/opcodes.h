@@ -80,5 +80,6 @@ typedef struct {
 #define MASK_CAMERA (1UL << 12)
 #define MASK_MOTORS (1UL << 13)
 #define MASK_GROUND (1UL << 14)
+#define MASK_ENCODERS (1UL << 15)
 
 #endif

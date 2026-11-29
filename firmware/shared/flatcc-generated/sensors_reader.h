@@ -405,26 +405,30 @@ __flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_BatteryData, mi
 __flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_BatteryData, timestamp_offset, flatbuffers_uint16, uint16_t)
 
 struct FripuckProtocol_Sensors_EncoderData {
-    alignas(4) int32_t left_steps;
-    alignas(4) int32_t right_steps;
+    alignas(4) uint32_t left_forward;
+    alignas(4) uint32_t left_backward;
+    alignas(4) uint32_t right_forward;
+    alignas(4) uint32_t right_backward;
     alignas(2) uint16_t timestamp_offset;
-    alignas(2) uint16_t padding;
+    alignas(2) uint16_t flags;
 };
-static_assert(sizeof(FripuckProtocol_Sensors_EncoderData_t) == 12, "struct size mismatch");
+static_assert(sizeof(FripuckProtocol_Sensors_EncoderData_t) == 20, "struct size mismatch");
 
 static inline const FripuckProtocol_Sensors_EncoderData_t *FripuckProtocol_Sensors_EncoderData__const_ptr_add(const FripuckProtocol_Sensors_EncoderData_t *p, size_t i) { return p + i; }
 static inline FripuckProtocol_Sensors_EncoderData_t *FripuckProtocol_Sensors_EncoderData__ptr_add(FripuckProtocol_Sensors_EncoderData_t *p, size_t i) { return p + i; }
 static inline FripuckProtocol_Sensors_EncoderData_struct_t FripuckProtocol_Sensors_EncoderData_vec_at(FripuckProtocol_Sensors_EncoderData_vec_t vec, size_t i)
 __flatbuffers_struct_vec_at(vec, i)
-static inline size_t FripuckProtocol_Sensors_EncoderData__size(void) { return 12; }
+static inline size_t FripuckProtocol_Sensors_EncoderData__size(void) { return 20; }
 static inline size_t FripuckProtocol_Sensors_EncoderData_vec_len(FripuckProtocol_Sensors_EncoderData_vec_t vec)
 __flatbuffers_vec_len(vec)
 __flatbuffers_struct_as_root(FripuckProtocol_Sensors_EncoderData)
 
-__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_EncoderData, left_steps, flatbuffers_int32, int32_t)
-__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_EncoderData, right_steps, flatbuffers_int32, int32_t)
+__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_EncoderData, left_forward, flatbuffers_uint32, uint32_t)
+__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_EncoderData, left_backward, flatbuffers_uint32, uint32_t)
+__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_EncoderData, right_forward, flatbuffers_uint32, uint32_t)
+__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_EncoderData, right_backward, flatbuffers_uint32, uint32_t)
 __flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_EncoderData, timestamp_offset, flatbuffers_uint16, uint16_t)
-__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_EncoderData, padding, flatbuffers_uint16, uint16_t)
+__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_EncoderData, flags, flatbuffers_uint16, uint16_t)
 
 struct FripuckProtocol_Sensors_Vector3f {
     alignas(4) float x;

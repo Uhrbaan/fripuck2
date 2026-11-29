@@ -9,6 +9,7 @@
 #include "ground.h"
 #include "tof.h"
 #include "selector.h"
+#include "encoder.h"
 #include "custom.h"
 
 #define LUA_EVENT_POOL_SIZE 10
@@ -95,6 +96,7 @@ void lua_vm(void* argument) {
 
     // Initialize types
     ground_type_init(L);
+    encoder_type_init(L);
     custom_type_init(L);
     ESP_LOGI(TAG, "Initialized lua ground-related types.");
 
@@ -155,11 +157,12 @@ void lua_vm(void* argument) {
                     execute_ground_hook(L);
                     break;
                 case HOOK_TELEMETRY_TOF:
-                    execute_selector_hook(L);
+                    execute_tof_hook(L);
+                    break;
+                case HOOK_TELEMETRY_ENCODER:
+                    execute_encoder_hook(L);
                     break;
                 // case HOOK_TELEMETRY_BATTERY:
-                //     break;
-                // case HOOK_TELEMETRY_ENCODER:
                 //     break;
                 case HOOK_TELEMETRY_SELECTOR:
                     execute_selector_hook(L);

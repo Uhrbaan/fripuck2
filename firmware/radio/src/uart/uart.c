@@ -27,29 +27,22 @@ esp_err_t uart_init(uart_callback_fn callback) {
         .rx_flow_ctrl_thresh = UART_SCLK_DEFAULT,
     };
 
-    QueueHandle_t uart_queue = NULL;
+    QueueHandle_t uart_event_queue = NULL;
     uart_param_config(UART_NUM_1, &uart_config);
     uart_set_pin(UART_NUM_1, 17, 34, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_1, uart_buffer_size, uart_buffer_size, 10, &uart_queue, 0));
+    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_1, uart_buffer_size, uart_buffer_size, 10, &uart_event_queue, 0));
 
-    if (uart_queue == NULL) return ESP_FAIL;
+    if (uart_event_queue == NULL) return ESP_FAIL;
 
-    uart_rx_queue_handle = uart_queue;
     user_callback = callback;
 
-    uart_rx_queue_handle = xQueueCreate(UART_MAX_MSGS_NUM, sizeof(struct uart_packet));
+    // uart_rx_queue_handle is the *driver event* queue (filled by UART_NUM_1's ISR);
+    // uart_tx_queue_handle carries our outgoing frames. Keep them separate: mixing
+    // them up (uart_rx_queue_handle was overwritten) starved the receiver.
+    uart_rx_queue_handle = uart_event_queue;
     uart_tx_queue_handle = xQueueCreate(UART_MAX_MSGS_NUM, sizeof(struct uart_packet));
 
-    if (uart_rx_queue_handle == NULL || uart_tx_queue_handle == NULL) {
-        if (uart_rx_queue_handle != NULL) {
-            vQueueDelete(uart_rx_queue_handle);
-        }
-        if (uart_tx_queue_handle != NULL) {
-            vQueueDelete(uart_tx_queue_handle);
-        }
-
-        return ESP_FAIL;
-    }
+    if (uart_tx_queue_handle == NULL) return ESP_FAIL;
 
     if (xTaskCreate(uart_reciever, "uart_rx_task", 4096, NULL, 5, NULL) != pdPASS) return ESP_FAIL;
     if (xTaskCreate(uart_transmitter, "uart_tx_task", 4096, NULL, 5, NULL) != pdPASS) return ESP_FAIL;
@@ -71,27 +64,34 @@ int uart_send(uint8_t* data, uint16_t length) {
 }
 
 void uart_reciever(void* pvParameters) {
-    struct uart_packet packet;
     uart_event_t event;
-    uint8_t decoded_buffer[COBS_DECODE_DST_BUF_LEN_MAX(OPCODES_BUF_MAX_SIZE) + 1];  // leave space for delimiter
+    // Raw COBS stream from the ESP32: one encoded frame, terminated by 0x00.
+    uint8_t raw_buffer[COBS_ENCODE_DST_BUF_LEN_MAX(OPCODES_BUF_MAX_SIZE)];
 
     for (;;) {
         // Wait for something to appear in the automagic uart queue.
         // This prevents wasting cpu cycles.
         if (xQueueReceive(uart_rx_queue_handle, (void*)&event, portMAX_DELAY)) {
             if (event.type == UART_DATA) {
-                ESP_ERROR_CHECK(uart_get_buffered_data_len(uart_port, (size_t*)&packet.length));
-                int length = uart_read_bytes(uart_port, packet.payload, packet.length, 100);
+                size_t buffered = 0;
+                uart_get_buffered_data_len(UART_NUM_1, &buffered);
+                if (buffered > sizeof(raw_buffer)) buffered = sizeof(raw_buffer);
 
+                int length = uart_read_bytes(UART_NUM_1, raw_buffer, buffered, pdMS_TO_TICKS(100));
+                if (length <= 0) continue;
+
+                // Strip the trailing delimiter and hand the frame over to the callback
+                // (command processing). Previously the un-decoded bytes were passed to the
+                // command parser and then re-queued into our own RX queue, so every event
+                // was processed once as "UART event", then once as "frame" and once more
+                // every time the queue wrapped, and the receiver eventually starved.
+                if (raw_buffer[length - 1] == 0x00) length--;
                 if (length > 0 && user_callback) {
-                    user_callback(packet.payload, length);
-                }
-                if (uart_rx_queue_handle) {
-                    xQueueSend(uart_rx_queue_handle, (void*)&packet, portMAX_DELAY);
+                    user_callback(raw_buffer, (uint16_t)length);
                 }
             } else if (event.type == UART_BUFFER_FULL || event.type == UART_FIFO_OVF) {
                 // Optional: Handle errors
-                uart_flush(uart_port);
+                uart_flush(UART_NUM_1);
             }
         }
     }

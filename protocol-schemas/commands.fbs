@@ -21,7 +21,8 @@ enum ModuleMask : uint32 {
     Imu = 2048,
     Camera = 4096,
     Motors = 8192,
-    Ground = 16384
+    Ground = 16384,
+    Encoders = 32768
 }
 
 table EnableCommand {

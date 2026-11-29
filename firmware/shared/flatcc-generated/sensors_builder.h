@@ -250,27 +250,38 @@ static inline FripuckProtocol_Sensors_BatteryData_t *FripuckProtocol_Sensors_Bat
 __flatbuffers_build_struct(flatbuffers_, FripuckProtocol_Sensors_BatteryData, 4, 2, FripuckProtocol_Sensors_BatteryData_file_identifier, FripuckProtocol_Sensors_BatteryData_type_identifier)
 __flatbuffers_define_fixed_array_primitives(flatbuffers_, FripuckProtocol_Sensors_BatteryData, FripuckProtocol_Sensors_BatteryData_t)
 
-#define __FripuckProtocol_Sensors_EncoderData_formal_args , int32_t v0, int32_t v1, uint16_t v2, uint16_t v3
-#define __FripuckProtocol_Sensors_EncoderData_call_args , v0, v1, v2, v3
-static inline FripuckProtocol_Sensors_EncoderData_t *FripuckProtocol_Sensors_EncoderData_assign(FripuckProtocol_Sensors_EncoderData_t *p, int32_t v0, int32_t v1, uint16_t v2, uint16_t v3)
-{ p->left_steps = v0; p->right_steps = v1; p->timestamp_offset = v2; p->padding = v3;
+#define __FripuckProtocol_Sensors_EncoderData_formal_args ,\
+  uint32_t v0, uint32_t v1, uint32_t v2, uint32_t v3, uint16_t v4, uint16_t v5
+#define __FripuckProtocol_Sensors_EncoderData_call_args ,\
+  v0, v1, v2, v3, v4, v5
+static inline FripuckProtocol_Sensors_EncoderData_t *FripuckProtocol_Sensors_EncoderData_assign(FripuckProtocol_Sensors_EncoderData_t *p,
+  uint32_t v0, uint32_t v1, uint32_t v2, uint32_t v3, uint16_t v4, uint16_t v5)
+{ p->left_forward = v0; p->left_backward = v1; p->right_forward = v2; p->right_backward = v3;
+  p->timestamp_offset = v4; p->flags = v5;
   return p; }
 static inline FripuckProtocol_Sensors_EncoderData_t *FripuckProtocol_Sensors_EncoderData_copy(FripuckProtocol_Sensors_EncoderData_t *p, const FripuckProtocol_Sensors_EncoderData_t *p2)
-{ p->left_steps = p2->left_steps; p->right_steps = p2->right_steps; p->timestamp_offset = p2->timestamp_offset; p->padding = p2->padding;
+{ p->left_forward = p2->left_forward; p->left_backward = p2->left_backward; p->right_forward = p2->right_forward; p->right_backward = p2->right_backward;
+  p->timestamp_offset = p2->timestamp_offset; p->flags = p2->flags;
   return p; }
-static inline FripuckProtocol_Sensors_EncoderData_t *FripuckProtocol_Sensors_EncoderData_assign_to_pe(FripuckProtocol_Sensors_EncoderData_t *p, int32_t v0, int32_t v1, uint16_t v2, uint16_t v3)
-{ flatbuffers_int32_assign_to_pe(&p->left_steps, v0); flatbuffers_int32_assign_to_pe(&p->right_steps, v1); flatbuffers_uint16_assign_to_pe(&p->timestamp_offset, v2); flatbuffers_uint16_assign_to_pe(&p->padding, v3);
+static inline FripuckProtocol_Sensors_EncoderData_t *FripuckProtocol_Sensors_EncoderData_assign_to_pe(FripuckProtocol_Sensors_EncoderData_t *p,
+  uint32_t v0, uint32_t v1, uint32_t v2, uint32_t v3, uint16_t v4, uint16_t v5)
+{ flatbuffers_uint32_assign_to_pe(&p->left_forward, v0); flatbuffers_uint32_assign_to_pe(&p->left_backward, v1); flatbuffers_uint32_assign_to_pe(&p->right_forward, v2); flatbuffers_uint32_assign_to_pe(&p->right_backward, v3);
+  flatbuffers_uint16_assign_to_pe(&p->timestamp_offset, v4); flatbuffers_uint16_assign_to_pe(&p->flags, v5);
   return p; }
 static inline FripuckProtocol_Sensors_EncoderData_t *FripuckProtocol_Sensors_EncoderData_copy_to_pe(FripuckProtocol_Sensors_EncoderData_t *p, const FripuckProtocol_Sensors_EncoderData_t *p2)
-{ flatbuffers_int32_copy_to_pe(&p->left_steps, &p2->left_steps); flatbuffers_int32_copy_to_pe(&p->right_steps, &p2->right_steps); flatbuffers_uint16_copy_to_pe(&p->timestamp_offset, &p2->timestamp_offset); flatbuffers_uint16_copy_to_pe(&p->padding, &p2->padding);
+{ flatbuffers_uint32_copy_to_pe(&p->left_forward, &p2->left_forward); flatbuffers_uint32_copy_to_pe(&p->left_backward, &p2->left_backward); flatbuffers_uint32_copy_to_pe(&p->right_forward, &p2->right_forward); flatbuffers_uint32_copy_to_pe(&p->right_backward, &p2->right_backward);
+  flatbuffers_uint16_copy_to_pe(&p->timestamp_offset, &p2->timestamp_offset); flatbuffers_uint16_copy_to_pe(&p->flags, &p2->flags);
   return p; }
-static inline FripuckProtocol_Sensors_EncoderData_t *FripuckProtocol_Sensors_EncoderData_assign_from_pe(FripuckProtocol_Sensors_EncoderData_t *p, int32_t v0, int32_t v1, uint16_t v2, uint16_t v3)
-{ flatbuffers_int32_assign_from_pe(&p->left_steps, v0); flatbuffers_int32_assign_from_pe(&p->right_steps, v1); flatbuffers_uint16_assign_from_pe(&p->timestamp_offset, v2); flatbuffers_uint16_assign_from_pe(&p->padding, v3);
+static inline FripuckProtocol_Sensors_EncoderData_t *FripuckProtocol_Sensors_EncoderData_assign_from_pe(FripuckProtocol_Sensors_EncoderData_t *p,
+  uint32_t v0, uint32_t v1, uint32_t v2, uint32_t v3, uint16_t v4, uint16_t v5)
+{ flatbuffers_uint32_assign_from_pe(&p->left_forward, v0); flatbuffers_uint32_assign_from_pe(&p->left_backward, v1); flatbuffers_uint32_assign_from_pe(&p->right_forward, v2); flatbuffers_uint32_assign_from_pe(&p->right_backward, v3);
+  flatbuffers_uint16_assign_from_pe(&p->timestamp_offset, v4); flatbuffers_uint16_assign_from_pe(&p->flags, v5);
   return p; }
 static inline FripuckProtocol_Sensors_EncoderData_t *FripuckProtocol_Sensors_EncoderData_copy_from_pe(FripuckProtocol_Sensors_EncoderData_t *p, const FripuckProtocol_Sensors_EncoderData_t *p2)
-{ flatbuffers_int32_copy_from_pe(&p->left_steps, &p2->left_steps); flatbuffers_int32_copy_from_pe(&p->right_steps, &p2->right_steps); flatbuffers_uint16_copy_from_pe(&p->timestamp_offset, &p2->timestamp_offset); flatbuffers_uint16_copy_from_pe(&p->padding, &p2->padding);
+{ flatbuffers_uint32_copy_from_pe(&p->left_forward, &p2->left_forward); flatbuffers_uint32_copy_from_pe(&p->left_backward, &p2->left_backward); flatbuffers_uint32_copy_from_pe(&p->right_forward, &p2->right_forward); flatbuffers_uint32_copy_from_pe(&p->right_backward, &p2->right_backward);
+  flatbuffers_uint16_copy_from_pe(&p->timestamp_offset, &p2->timestamp_offset); flatbuffers_uint16_copy_from_pe(&p->flags, &p2->flags);
   return p; }
-__flatbuffers_build_struct(flatbuffers_, FripuckProtocol_Sensors_EncoderData, 12, 4, FripuckProtocol_Sensors_EncoderData_file_identifier, FripuckProtocol_Sensors_EncoderData_type_identifier)
+__flatbuffers_build_struct(flatbuffers_, FripuckProtocol_Sensors_EncoderData, 20, 4, FripuckProtocol_Sensors_EncoderData_file_identifier, FripuckProtocol_Sensors_EncoderData_type_identifier)
 __flatbuffers_define_fixed_array_primitives(flatbuffers_, FripuckProtocol_Sensors_EncoderData, FripuckProtocol_Sensors_EncoderData_t)
 
 #define __FripuckProtocol_Sensors_Vector3f_formal_args , float v0, float v1, float v2

@@ -107,6 +107,14 @@ void process_command(FripuckProtocol_Commands_Command_table_t cmd) {
     FripuckProtocol_Commands_Instruction_union_type_t type = FripuckProtocol_Commands_Command_command_type(cmd);
     flatbuffers_generic_t val = FripuckProtocol_Commands_Command_command(cmd);
 
+    // A union tag without a value (or the reverse) is a malformed command: reject it
+    // instead of handing NULL to the per-command readers.
+    ESP_LOGI(TAG, "Processing command type %d", (int)type);
+    if ((type == FripuckProtocol_Commands_Instruction_NONE) != (val == NULL)) {
+        ESP_LOGW(TAG, "Malformed union: type %d, value %p", (int)type, (void*)val);
+        return;
+    }
+
     switch (type) {
         case FripuckProtocol_Commands_Instruction_Custom: {
             FripuckProtocol_Commands_Custom_table_t custom = (FripuckProtocol_Commands_Custom_table_t)val;
@@ -314,11 +322,6 @@ void command_move_trajectory(float speed, float distance, float radius, float ac
                                              .synchronous = synchronous,
                                          }};
     uart_send((void*)&payload, sizeof(payload));
-    // ESP_LOGI(
-    //     TAG,
-    //     "Sent movement trajectory with speed=%.2f, distance=%.2f, radius=%.2f, accel=%.2f, decel=%.2f, notify = % s
-    //     ", payload.options.speed, payload.options.distance, payload.options.radius, payload.options.accel,
-    //     payload.options.decel, payload.options.notify ? "true" : "false");
 }
 
 void command_play_sound(const char* mml, uint8_t mode) {

@@ -33,6 +33,22 @@ end
 ## Available hooks
 Most FB schema types should be available, where the `telemetry:` prefix is for the the data types in the `sensors.fbs` and `command:` for the data types in the `commands.fbs` schema.
 
+Currently wired to the VM: `telemetry:ground`, `telemetry:tof`, `telemetry:selector`,
+`telemetry:encoder` and `custom:<topic>`.
+
+`robot.encoders` (and the `telemetry:encoder` hook) exposes the steps the firmware
+commanded the stepper motors to take: the e-puck2 has no wheel position feedback.
+`left`/`right` are signed positions, while `left_forward`, `left_backward`,
+`right_forward` and `right_backward` are running totals (in steps) per direction,
+so comparing two samples gives the displacement in between.
+
+```lua
+local start
+robot.on("telemetry:encoder", function(enc)
+    if not start then start = enc.left end
+end)
+```
+
 On top of that, the user can extend the communication protocol with the VM using the `Custom` data type. 
 This data type features a `.topic` field. A Lua script can hook into `custom:topic` where topic is the custom topic defined in the `Custom.topic` field. This gives access to either a custom object with `.payload` and `.message` fields, or one argument for each if two arguments are provided in the function.
 The `custom:` target is only available through hooks.

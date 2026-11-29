@@ -5,6 +5,7 @@
 #include <string.h>
 #include "FreeRTOS.h"
 #include "task.h"
+#include "cmsis_os.h"
 #include <math.h>
 #include "kinematics.h"
 #include "opcodes.h"
@@ -94,6 +95,10 @@ static int32_t motor_microstep_table[] = {
     [MOTOR_RIGHT] = 0,
 };
 
+static motor_step_cb_t motor_step_callback = NULL;
+
+void motor_register_step_callback(motor_step_cb_t callback) { motor_step_callback = callback; }
+
 int32_t motor_get_steps(enum motor_name motor_number) {
     // One step is one microstep.
     return motor_microstep_table[motor_number] / 2;
@@ -107,10 +112,15 @@ void motor_microstep(enum motor_name motor_number) {
     if (motor_microstep_index_table[motor_number] == MICROSTEP_HALT)  // don't change index if the motor is halted
         return;
 
-    motor_microstep_index_table[motor_number] += motor_microstep_direction_table[motor_number];  // go to next microstep
-    motor_microstep_index_table[motor_number] &= 0b111;  // wrap if reached end of microsteps (do not reach halt)
+    int8_t direction = motor_microstep_direction_table[motor_number];
 
-    motor_microstep_table[motor_number] += motor_microstep_direction_table[motor_number];  // update step count
+    motor_microstep_index_table[motor_number] += direction;  // go to next microstep
+    motor_microstep_index_table[motor_number] &= 0b111;      // wrap if reached end of microsteps (do not reach halt)
+
+    motor_microstep_table[motor_number] += direction;  // update step count
+
+    // Runs in the TIM3/TIM4 update interrupt: listeners must be ISR-safe and very cheap.
+    if (motor_step_callback != NULL) motor_step_callback(motor_number, direction);
 }
 
 static TIM_HandleTypeDef* motor_timer_table[] = {
@@ -200,11 +210,33 @@ float robot_distance_traveled(void) {
 #define CONTROL_LOOP_DT_S 0.02f  // 50 Hz -> 20ms delta time
 #define CONTROL_LOOP_MS 20
 
+// Step counter state is absolute for a trajectory.
+static int32_t motor_steps_now(enum motor_name motor) { return (int32_t)motor_get_steps(motor); }
+
+// Motion control task, started lazily by start_trajectory() (see motors_ensure_motion_task()).
+// The attributes live here rather than in main.c so the task can be created on demand.
+static osThreadId_t motion_control_task_handle = NULL;
+static const osThreadAttr_t motion_control_attributes = {
+    .name = "motionTask",
+    .priority = (osPriority_t)osPriorityNormal,
+    .stack_size = 1024,
+};
+
+void motion_control_task(void* argument);
+
+void motors_ensure_motion_task(void) {
+    if (motion_control_task_handle != NULL) return;
+    if (trajectory_queue == NULL) return;
+
+    motion_control_task_handle = osThreadNew(motion_control_task, NULL, &motion_control_attributes);
+}
+
 void motion_control_task(void* argument) {
     trajectory_msg_t current_traj = {0};
     motion_state_t state = MOTION_IDLE;
 
-    float velocity = 0.0f;
+    float velocity = 0.0f;  // Always tracked as a non-negative magnitude (m/s)
+    float dir = 1.0f;       // +1.0f for forward, -1.0f for backward
     int32_t start_steps_left = 0;
     int32_t start_steps_right = 0;
 
@@ -217,18 +249,27 @@ void motion_control_task(void* argument) {
                 xQueueReceive(trajectory_queue, &new_traj, 0);
 
                 current_traj = new_traj;
-                start_steps_left = abs(motor_get_steps(MOTOR_LEFT));
-                start_steps_right = abs(motor_get_steps(MOTOR_RIGHT));
+                start_steps_left = motor_steps_now(MOTOR_LEFT);
+                start_steps_right = motor_steps_now(MOTOR_RIGHT);
 
-                // Decide what state to enter
-                if (current_traj.speed == 0.0f) {
+                float new_dir = (current_traj.speed < 0.0f) ? -1.0f : 1.0f;
+                float target_speed = fabsf(current_traj.speed);
+
+                // If reversing direction mid-motion, reset current velocity magnitude
+                if (new_dir != dir && velocity > 0.0f) {
+                    velocity = 0.0f;
+                }
+                dir = new_dir;
+
+                // Decide what state to enter using speed magnitudes
+                if (target_speed == 0.0f) {
                     state = MOTION_DECEL;  // Explicit stop command
-                } else if (velocity < current_traj.speed) {
+                } else if (velocity < target_speed) {
                     state = MOTION_ACCEL;  // Need to speed up
-                } else if (velocity > current_traj.speed) {
+                } else if (velocity > target_speed) {
                     state = MOTION_COAST;  // Need to slow down to a new cruise speed
                 } else {
-                    state = MOTION_CRUISE;  // Already exactly at target speed
+                    state = MOTION_CRUISE;  // Already at target speed
                 }
             }
         }
@@ -240,28 +281,31 @@ void motion_control_task(void* argument) {
             continue;
         }
 
-        // Distance calculation
-        int32_t delta_l = abs(motor_get_steps(MOTOR_LEFT)) - start_steps_left;
-        int32_t delta_r = abs(motor_get_steps(MOTOR_RIGHT)) - start_steps_right;
+        // Distance calculation (unsigned magnitude)
+        int32_t delta_l = (int32_t)((int32_t)motor_get_steps(MOTOR_LEFT) - start_steps_left);
+        int32_t delta_r = (int32_t)((int32_t)motor_get_steps(MOTOR_RIGHT) - start_steps_right);
         float dist_traveled = 0.0f;
         if (current_traj.radius == 0.0f) {
             // SPINNING: Center doesn't move. Calculate rotational arc length.
-            // Subtracting opposite-moving wheels gives us the total rotational steps.
             dist_traveled = (abs(delta_r - delta_l) / 2.0f) * METERS_PER_STEP;
         } else {
             // ARC / STRAIGHT: Center moves. Calculate linear arc length.
             dist_traveled = (abs(delta_r + delta_l) / 2.0f) * METERS_PER_STEP;
         }
-        float dist_remaining = current_traj.distance - dist_traveled;
+
+        float target_speed = fabsf(current_traj.speed);
+        float target_distance = fabsf(current_traj.distance);
+        float dist_remaining = target_distance - dist_traveled;
+
         // Stopping distance threshold: d = v^2 / (2 * a)
         float d_stop = (velocity * velocity) / (2.0f * current_traj.decel);
 
-        // FSM
+        // FSM (operates entirely on non-negative magnitudes)
         switch (state) {
             case MOTION_ACCEL:
                 velocity += current_traj.accel * CONTROL_LOOP_DT_S;
-                if (velocity >= current_traj.speed) {
-                    velocity = current_traj.speed;
+                if (velocity >= target_speed) {
+                    velocity = target_speed;
                     state = MOTION_CRUISE;
                 }
                 // Fallthrough guard: If distance is so short we must brake immediately
@@ -270,8 +314,8 @@ void motion_control_task(void* argument) {
 
             case MOTION_COAST:
                 velocity -= current_traj.decel * CONTROL_LOOP_DT_S;
-                if (velocity <= current_traj.speed) {
-                    velocity = current_traj.speed;
+                if (velocity <= target_speed) {
+                    velocity = target_speed;
                     state = MOTION_CRUISE;
                 }
                 if (dist_remaining <= d_stop) state = MOTION_DECEL;
@@ -300,9 +344,9 @@ void motion_control_task(void* argument) {
                 break;
         }
 
-        // Movement
+        // Apply direction sign when computing individual wheel velocities
         float v_left, v_right;
-        calculate_wheel_speeds(velocity, current_traj.radius, &v_left, &v_right);
+        calculate_wheel_speeds(dir * velocity, current_traj.radius, &v_left, &v_right);
         robot_set_velocity(v_left, v_right);
 
         vTaskDelay(pdMS_TO_TICKS(CONTROL_LOOP_MS));
@@ -325,6 +369,11 @@ void start_trajectory(float distance, float speed, float radius, float accel, fl
     if (err != pdPASS) {
         toggle_led(LED_3);
     }
+
+    // The trajectory is executed by motion_control_task, which is not started
+    // at boot (it would immediately stop the motors, gear them OFF and keep
+    // them energised). Make sure it is running before queueing the first move.
+    motors_ensure_motion_task();
 }
 
 void robot_move(float distance, float speed, float arc_radius, float accel, float decel, bool notify,

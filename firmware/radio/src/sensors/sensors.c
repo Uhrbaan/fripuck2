@@ -11,6 +11,7 @@
 #include "luavm/selector.h"
 #include "luavm/tof.h"
 #include "luavm/ground.h"
+#include "luavm/encoder.h"
 
 extern QueueHandle_t spi_to_udp_queue;
 extern QueueHandle_t spi_sensor_queue;
@@ -94,6 +95,15 @@ void sensor_receiver_task(void* arguments) {
                 FripuckProtocol_Sensors_GroundData_struct_t ground_data =
                     FripuckProtocol_Sensors_GroundData_vec_at(ground_vec, ground_count - 1);
                 trigger_ground_hook(ground_data);
+            }
+
+            // Encoders (commanded motor steps)
+            FripuckProtocol_Sensors_EncoderData_vec_t encoder_vec = FripuckProtocol_Sensors_SensorBatch_encoder(batch);
+            size_t encoder_count = FripuckProtocol_Sensors_EncoderData_vec_len(encoder_vec);
+            if (encoder_vec != NULL && encoder_count > 0) {
+                FripuckProtocol_Sensors_EncoderData_struct_t encoder_data =
+                    FripuckProtocol_Sensors_EncoderData_vec_at(encoder_vec, encoder_count - 1);
+                trigger_encoder_hook(encoder_data);
             }
 
             // selector

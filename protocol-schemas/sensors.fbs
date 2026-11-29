@@ -46,12 +46,18 @@ struct BatteryData {
     timestamp_offset: uint16;
 }
 
-// Encoders (motor steps)
+// Encoders (motor steps).
+// These counters are running totals of the steps the firmware commanded the
+// stepper motors to take; they never decrease for the lifetime of the module.
+// The signed wheel position is forward - backward, and forward + backward is
+// the total distance travelled (regardless of direction).
 struct EncoderData {
-    left_steps: int32;
-    right_steps: int32;
+    left_forward: uint32;
+    left_backward: uint32;
+    right_forward: uint32;
+    right_backward: uint32;
     timestamp_offset: uint16;
-    padding: uint16; // 4-byte aligned
+    flags: uint16; // reserved for future per-wheel state (0 for now), keeps the 4-byte alignment
 }
 
 // IMU

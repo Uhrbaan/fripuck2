@@ -5,6 +5,7 @@
 #include "commands/commands.h"
 #include "ground.h"
 #include "tof.h"
+#include "encoder.h"
 #include "selector.h"
 #include "custom.h"
 #include "opcodes.h"
@@ -34,9 +35,9 @@ static const char* hook_names[HOOK_NUM] = {
 static const hook_register_fn hook_register_functions[] = {
     [HOOK_TELEMETRY_PROXIMITY] = NULL,
     [HOOK_TELEMETRY_GROUND] = register_ground_hook,
-    [HOOK_TELEMETRY_TOF] = register_selector_hook,
+    [HOOK_TELEMETRY_TOF] = register_tof_hook,
     [HOOK_TELEMETRY_BATTERY] = NULL,
-    [HOOK_TELEMETRY_ENCODER] = NULL,
+    [HOOK_TELEMETRY_ENCODER] = register_encoder_hook,
     [HOOK_TELEMETRY_SELECTOR] = register_selector_hook,
     [HOOK_TELEMETRY_IMU] = NULL,
     [HOOK_TELEMETRY_VOLUME] = NULL,
@@ -54,6 +55,9 @@ static int l_robot_index(lua_State* L) {
     }
     if (strcmp(key, "ground") == 0) {
         return push_ground_data(L);
+    }
+    if (strcmp(key, "encoders") == 0) {
+        return push_encoder_data(L);
     }
     // ... add more sensors here as they come online:
     // if (strcmp(key, "tof") == 0)  return push_tof_data(L);
@@ -154,6 +158,8 @@ int L_robot_set_modules(lua_State* L) {
             target_module_mask = MASK_MOTORS;
         } else if (strcmp(key, "ground") == 0) {
             target_module_mask = MASK_GROUND;
+        } else if (strcmp(key, "encoders") == 0 || strcmp(key, "encoder") == 0) {
+            target_module_mask = MASK_ENCODERS;
         } else {
             // Error out on unexpected/invalid key names
             return luaL_error(L, "Unknown module option: '%s'", key);

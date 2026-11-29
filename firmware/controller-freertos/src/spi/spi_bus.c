@@ -52,12 +52,24 @@ int spi_radio_send(uint8_t* data, uint16_t length) {
     HAL_GPIO_WritePin(GPIOA, GPIO_PIN_15, GPIO_PIN_RESET);  // CS LOW
 
     // 1. Send the Header (8 bytes)
-    HAL_SPI_Transmit(spi_handle, (uint8_t*)header, 8, pdMS_TO_TICKS(10));
+    if (HAL_SPI_Transmit(spi_handle, (uint8_t*)header, 8, pdMS_TO_TICKS(10)) != HAL_OK) {
+        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_15, GPIO_PIN_SET);
+        osMutexRelease(spi_bus_mutex);
+        return -1;
+    }
     // 2. Send the Huge Payload (Zero Copy)
-    HAL_SPI_Transmit(spi_handle, data, length, pdMS_TO_TICKS(500));
+    if (HAL_SPI_Transmit(spi_handle, data, length, pdMS_TO_TICKS(500)) != HAL_OK) {
+        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_15, GPIO_PIN_SET);
+        osMutexRelease(spi_bus_mutex);
+        return -1;
+    }
     // 3. Send Padding zeros
     if (pad_bytes > 0) {
-        HAL_SPI_Transmit(spi_handle, (uint8_t*)zeros, pad_bytes, pdMS_TO_TICKS(10));
+        if (HAL_SPI_Transmit(spi_handle, (uint8_t*)zeros, pad_bytes, pdMS_TO_TICKS(10)) != HAL_OK) {
+            HAL_GPIO_WritePin(GPIOA, GPIO_PIN_15, GPIO_PIN_SET);
+            osMutexRelease(spi_bus_mutex);
+            return -1;
+        }
     }
 
     HAL_GPIO_WritePin(GPIOA, GPIO_PIN_15, GPIO_PIN_SET);  // CS HIGH

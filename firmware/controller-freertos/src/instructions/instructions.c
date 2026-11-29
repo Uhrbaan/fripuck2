@@ -8,6 +8,13 @@
 
 #include "motors/motors.h"
 #include "speakers/mml_player.h"
+#include "main.h"
+#include "core/adc.h"
+#include "core/tim.h"
+#include "prox/prox.h"
+#include "imu/imu.h"
+#include "ground/ground.h"
+#include "encoder/encoder.h"
 
 struct device_flags {
     unsigned mode_selector : 1;
@@ -27,6 +34,7 @@ struct device_flags {
     unsigned camera : 1;
     unsigned motors : 1;
     unsigned ground : 1;
+    unsigned encoders : 1;
 };
 
 void enable_instruction(struct device_flags);
@@ -58,6 +66,7 @@ void handle_instruction(unified_instruction_payload_t* payload) {
             flags.camera = (mask & MASK_CAMERA) != 0;
             flags.motors = (mask & MASK_MOTORS) != 0;
             flags.ground = (mask & MASK_GROUND) != 0;
+            flags.encoders = (mask & MASK_ENCODERS) != 0;
 
             enable_instruction(flags);
             break;
@@ -136,4 +145,29 @@ void enable_instruction(struct device_flags flags) {
     set_led(LED_7, flags.led_7);
     set_led(LED_BODY, flags.body_led);
     set_led(LED_FRONT, flags.front_led);
+
+    // Module lifecycle: every sensor module is started or stopped from here, all
+    // of them are idempotent so repeated commands are harmless.
+    if (flags.proximity) {
+        proximity_start(&htim2, &hadc1);
+    } else {
+        proximity_stop();
+    }
+    if (flags.imu) {
+        imu_start();
+    } else {
+        imu_stop();
+    }
+
+    if (flags.ground) {
+        ground_start(NULL);
+    } else {
+        ground_stop();
+    }
+
+    if (flags.encoders) {
+        encoder_start();
+    } else {
+        encoder_stop();
+    }
 }

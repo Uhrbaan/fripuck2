@@ -199,6 +199,7 @@ __flatbuffers_define_integer_type(FripuckProtocol_Commands_ModuleMask, FripuckPr
 #define FripuckProtocol_Commands_ModuleMask_Camera ((FripuckProtocol_Commands_ModuleMask_enum_t)UINT32_C(4096))
 #define FripuckProtocol_Commands_ModuleMask_Motors ((FripuckProtocol_Commands_ModuleMask_enum_t)UINT32_C(8192))
 #define FripuckProtocol_Commands_ModuleMask_Ground ((FripuckProtocol_Commands_ModuleMask_enum_t)UINT32_C(16384))
+#define FripuckProtocol_Commands_ModuleMask_Encoders ((FripuckProtocol_Commands_ModuleMask_enum_t)UINT32_C(32768))
 
 static inline const char *FripuckProtocol_Commands_ModuleMask_name(FripuckProtocol_Commands_ModuleMask_enum_t value)
 {
@@ -219,6 +220,7 @@ static inline const char *FripuckProtocol_Commands_ModuleMask_name(FripuckProtoc
     case FripuckProtocol_Commands_ModuleMask_Camera: return "Camera";
     case FripuckProtocol_Commands_ModuleMask_Motors: return "Motors";
     case FripuckProtocol_Commands_ModuleMask_Ground: return "Ground";
+    case FripuckProtocol_Commands_ModuleMask_Encoders: return "Encoders";
     default: return "";
     }
 }
@@ -242,6 +244,7 @@ static inline int FripuckProtocol_Commands_ModuleMask_is_known_value(FripuckProt
     case FripuckProtocol_Commands_ModuleMask_Camera: return 1;
     case FripuckProtocol_Commands_ModuleMask_Motors: return 1;
     case FripuckProtocol_Commands_ModuleMask_Ground: return 1;
+    case FripuckProtocol_Commands_ModuleMask_Encoders: return 1;
     default: return 0;
     }
 }

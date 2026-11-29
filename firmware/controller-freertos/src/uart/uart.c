@@ -14,10 +14,29 @@ int uart_send(uint8_t* data, uint16_t length);
 
 uart_callback_fn user_callback = NULL;
 
+/** @brief Incremented from the UART error interrupt; inspect it in the debugger. */
+volatile uint32_t uart_framing_errors = 0;
+volatile uint32_t uart_overrun_errors = 0;
+
+// Frames the radio sends are delimited by 0x00, so no individual frame can be longer
+// than the encoded payload plus its delimiter. The DMA transfer has to be at least
+// that long, otherwise HAL stops it once the buffer is full and rearms only from the
+// interrupt: a stream faster than the rearm latency then loses bytes (the radio also
+// streams telemetry *up* this UART while commands come down).
+#define UART_RX_ARMED_SIZE (COBS_ENCODE_DST_BUF_LEN_MAX(OPCODES_BUF_MAX_SIZE) + 1)
+
 // TODO: DMA
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef* huart, uint16_t size) {
     if (huart->Instance == uart_handle->Instance) {
-        if (size > 0) {
+        // Do NOT re-arm blindly: RxEvent also fires with size == 0 (idle/overrun), and
+        // re-arming a busy UART would abort the transfer in progress.
+        if (size == 0) {
+            __HAL_UART_CLEAR_OREFLAG(huart);
+            HAL_UARTEx_ReceiveToIdle_IT(uart_handle, uart_rx_raw_buffer, UART_RX_ARMED_SIZE);
+            return;
+        }
+
+        {
             uint16_t start_idx = 0;
 
             // Parse potentially multiple back-to-back COBS frames in the same buffer
@@ -38,8 +57,8 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef* huart, uint16_t size) {
             }
         }
 
-        // Re-arm ReceiveToIdle for the next frame
-        HAL_UARTEx_ReceiveToIdle_IT(uart_handle, uart_rx_raw_buffer, UART_ENCODED_BUFFER_SIZE);
+        // Re-arm ReceiveToIdle for the next frame.
+        HAL_UARTEx_ReceiveToIdle_IT(uart_handle, uart_rx_raw_buffer, UART_RX_ARMED_SIZE);
     }
 }
 
@@ -48,24 +67,27 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef* huart) {
         uint32_t err = HAL_UART_GetError(huart);
 
         if (err & HAL_UART_ERROR_FE) {
-            // Handle framing error
+            // Framing error: the radio broke a frame.
+            uart_framing_errors++;
         }
-
         if (err & HAL_UART_ERROR_ORE) {
+            uart_overrun_errors++;
             __HAL_UART_CLEAR_OREFLAG(huart);
         }
 
         huart->ErrorCode = HAL_UART_ERROR_NONE;
 
-        // FIX: Use the encoded buffer size, not the decoded payload size!
-        HAL_UARTEx_ReceiveToIdle_IT(huart, uart_rx_raw_buffer, UART_ENCODED_BUFFER_SIZE);
+        // Restart reception so the next command can be parsed. This is an error path:
+        // the armed transfer was aborted by the error, so re-arm unconditionally.
+        HAL_UARTEx_ReceiveToIdle_IT(huart, uart_rx_raw_buffer, UART_RX_ARMED_SIZE);
     }
 }
 
 void uart_init(UART_HandleTypeDef* huart, uart_callback_fn function) {
     uart_handle = huart;
     user_callback = function;
-    HAL_UARTEx_ReceiveToIdle_IT(uart_handle, uart_rx_raw_buffer, OPCODES_BUF_MAX_SIZE);
+    // Receive into the raw (encoded) buffer, sized for one full encoded frame.
+    HAL_UARTEx_ReceiveToIdle_IT(uart_handle, uart_rx_raw_buffer, UART_RX_ARMED_SIZE);
 }
 
 int uart_send(uint8_t* data, uint16_t length) {

@@ -10,6 +10,28 @@ end
 ---@type number Value of the time of flight sensor
 tof = 100
 
+--- Steps commanded to the stepper motors, in steps (the robot has no wheel position
+--- feedback). `left`/`right` are signed positions; the `_forward`/`_backward` fields
+--- are running totals that never decrease, so store one sample and subtract it later
+--- to know how far a wheel moved.
+---@class Encoders
+---@field left integer Signed position of the left wheel in steps.
+---@field right integer Signed position of the right wheel in steps.
+---@field left_forward integer Total steps commanded forward on the left wheel.
+---@field left_backward integer Total steps commanded backward on the left wheel.
+---@field right_forward integer Total steps commanded forward on the right wheel.
+---@field right_backward integer Total steps commanded backward on the right wheel.
+---@type Encoders
+encoders = nil
+
+--- Enables or disables hardware modules. Anything not mentioned keeps its state.
+--- Available keys: `mode_selector`, `ir_receiver`, `battery`, `proximity`,
+--- `ring_led_1`..`ring_led_7`, `body_led`, `front_led`, `tof`, `imu`, `camera`,
+--- `motors`, `ground`, `encoders`.
+---@param modules table Module name -> boolean.
+set_modules = function(modules)
+end
+
 --- Configures the global default acceleration and deceleration for all movements.
 -- @tparam number accl Default linear acceleration rate in m/s^2.
 -- @tparam number decel Default linear deceleration rate in m/s^2.

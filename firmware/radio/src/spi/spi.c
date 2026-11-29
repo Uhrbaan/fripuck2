@@ -13,6 +13,9 @@
 static const char TAG[] = "SPI";
 
 #define POOL_SIZE 5
+// Give up waiting for a free packet after this long: a silent controller must not
+// stall the SPI task forever (see spi_receiver).
+#define SPI_FREE_POOL_TIMEOUT_MS 1000
 static struct spi_receive_packet_size_wraper packet_pool[POOL_SIZE];
 QueueHandle_t spi_free_queue;
 QueueHandle_t spi_sensor_queue;
@@ -86,25 +89,33 @@ void spi_receiver(void* pvParameters) {
     ESP_LOGI(TAG, "SPI Receiver Task started.");
 
     while (1) {
-        // Grab an empty buffer pointer from the pool
-        if (xQueueReceive(spi_free_queue, &current_packet, portMAX_DELAY) == pdTRUE) {
-            spi_slave_transaction_t transaction = {
-                .rx_buffer = current_packet->buffer,
-                .length = SPI_PACKET_MAX_SIZE * 8,
-            };
+        // Grab an empty buffer pointer from the pool. Unlike the blocking receive
+        // below this one gives up on purpose: if the controller is silent the slave
+        // transaction may never complete, and the task has to stay responsive so it
+        // can pick up a new controller (after a reboot it would otherwise keep
+        // waiting for packets from a chip that is already transmitting again).
+        if (xQueueReceive(spi_free_queue, &current_packet, pdMS_TO_TICKS(SPI_FREE_POOL_TIMEOUT_MS)) != pdTRUE) {
+            ESP_LOGW(TAG, "No free SPI packet in %u ms, controller seems silent.",
+                     (unsigned)SPI_FREE_POOL_TIMEOUT_MS);
+            continue;
+        }
 
-            esp_err_t err = spi_slave_transmit(SPI3_HOST, &transaction, portMAX_DELAY);
+        spi_slave_transaction_t transaction = {
+            .rx_buffer = current_packet->buffer,
+            .length = SPI_PACKET_MAX_SIZE * 8,
+        };
 
-            if (err == ESP_OK) {
-                current_packet->size = transaction.trans_len / 8;
-                // Send the POINTER to the processing task
-                xQueueSend(spi_sensor_queue, &current_packet, 0);
-            } else {
-                ESP_LOGE(TAG, "Slave receive failed: %s", esp_err_to_name(err));
-                // Return buffer to pool on error
-                xQueueSend(spi_free_queue, &current_packet, 0);
-                vTaskDelay(pdMS_TO_TICKS(10));
-            }
+        esp_err_t err = spi_slave_transmit(SPI3_HOST, &transaction, portMAX_DELAY);
+
+        if (err == ESP_OK) {
+            current_packet->size = transaction.trans_len / 8;
+            // Send the POINTER to the processing task
+            xQueueSend(spi_sensor_queue, &current_packet, 0);
+        } else {
+            ESP_LOGE(TAG, "Slave receive failed: %s", esp_err_to_name(err));
+            // Return buffer to pool on error
+            xQueueSend(spi_free_queue, &current_packet, 0);
+            vTaskDelay(pdMS_TO_TICKS(10));
         }
     }
 }

@@ -215,13 +215,15 @@ void AudioProcessingTask(void* argument) {
 
             debug_pcm_channel(debug_pcm_ch0_right, 160);
 
-            // Now debug_pcm_ch0_right holds a full 10ms buffer (160 samples).
-            // We pass channel 0 (Right) to the user callback.
-
+            // Every microphone is filtered; the callback filters (no pun intended)
+            // the channels that are actually enabled.
             if (warmup_frames) {
                 warmup_frames--;
             } else if (user_callback != NULL) {
-                user_callback((uint8_t*)debug_pcm_ch0_right, debug_pcm_ch0_right);
+                user_callback((uint8_t*)debug_pcm_ch0_right, debug_pcm_ch0_right, MIC_CHANNEL_RIGHT);
+                user_callback((uint8_t*)debug_pcm_ch1_left, debug_pcm_ch1_left, MIC_CHANNEL_LEFT);
+                user_callback((uint8_t*)debug_pcm_ch2_back, debug_pcm_ch2_back, MIC_CHANNEL_BACK);
+                user_callback((uint8_t*)debug_pcm_ch3_front, debug_pcm_ch3_front, MIC_CHANNEL_FRONT);
             }
 
             uint32_t us = (DWT->CYCCNT - t0) / (SystemCoreClock / 1000000);

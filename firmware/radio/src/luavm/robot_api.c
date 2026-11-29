@@ -160,6 +160,14 @@ int L_robot_set_modules(lua_State* L) {
             target_module_mask = MASK_GROUND;
         } else if (strcmp(key, "encoders") == 0 || strcmp(key, "encoder") == 0) {
             target_module_mask = MASK_ENCODERS;
+        } else if (strcmp(key, "mic_right") == 0) {
+            target_module_mask = MASK_MIC_RIGHT;
+        } else if (strcmp(key, "mic_left") == 0) {
+            target_module_mask = MASK_MIC_LEFT;
+        } else if (strcmp(key, "mic_front") == 0) {
+            target_module_mask = MASK_MIC_FRONT;
+        } else if (strcmp(key, "mic_back") == 0) {
+            target_module_mask = MASK_MIC_BACK;
         } else {
             // Error out on unexpected/invalid key names
             return luaL_error(L, "Unknown module option: '%s'", key);

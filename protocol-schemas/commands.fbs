@@ -22,7 +22,11 @@ enum ModuleMask : uint32 {
     Camera = 4096,
     Motors = 8192,
     Ground = 16384,
-    Encoders = 32768
+    Encoders = 32768,
+    MicRight = 65536,
+    MicLeft = 131072,
+    MicFront = 262144,
+    MicBack = 524288
 }
 
 table EnableCommand {

@@ -126,8 +126,6 @@ void StartDefaultTask(void* argument) {
 
     err = microphones_init(&hi2s2, &hspi3, &htim9);
     assert(err == 0);
-    err = microphones_start();
-    if (err != 0) set_led(4, true);
 
     // bb_scan();
     // xclk_test();

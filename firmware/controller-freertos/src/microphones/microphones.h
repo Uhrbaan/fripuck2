@@ -20,6 +20,24 @@
 #define MIC_BACK 2
 #define MIC_FRONT 3
 
+/** @brief Microphone channels, one enable mask bit each (see MASK_MIC_* in opcodes.h). */
+enum mic_channel {
+    MIC_CHANNEL_RIGHT = 0,
+    MIC_CHANNEL_LEFT,
+    MIC_CHANNEL_FRONT,
+    MIC_CHANNEL_BACK,
+    MIC_CHANNEL_COUNT,
+};
+
+/** @brief Mask of the channels currently enabled (bit i == enum mic_channel i). 0 = pipeline idle. */
+uint32_t mic_channels_running(void);
+
+/** @brief Enables one channel. The pipeline must already be running. Returns false on bad channel. */
+bool mic_channel_enable(enum mic_channel channel);
+
+/** @brief Disables one channel; its frames stop being queued for telemetry. */
+void mic_channel_disable(enum mic_channel channel);
+
 /** @brief Number of 16-bit PCM samples per 10 ms frame (16 kHz sample rate). */
 #define AUDIO_FRAME_SAMPLES 160U
 
@@ -52,7 +70,7 @@ typedef struct {
  * @param raw_bytes   Pointer to raw byte view of the PCM buffer (unused when compressing directly from pcm_samples).
  * @param pcm_samples Pointer to 160 int16_t PCM samples for the active channel.
  */
-typedef void (*microphones_frame_cb_t)(const uint8_t* raw_bytes, const int16_t* pcm_samples);
+typedef void (*microphones_frame_cb_t)(const uint8_t* raw_bytes, const int16_t* pcm_samples, int channel);
 
 /**
  * @brief Initializes PDM2PCM filters, ADPCM encoder state, RTOS primitives, and telemetry registration.

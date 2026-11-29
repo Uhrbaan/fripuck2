@@ -6,7 +6,7 @@
 #include <string.h>
 #include "compression.h"
 
-void OnAudioFrameReady(const uint8_t* raw_bytes, const int16_t* pcm_samples);
+void OnAudioFrameReady(const uint8_t* raw_bytes, const int16_t* pcm_samples, int channel);
 
 osThreadId_t xAudioTaskHandle = NULL;
 microphones_frame_cb_t user_mic_frame_cb = OnAudioFrameReady;
@@ -26,6 +26,22 @@ static osMutexId_t audio_mutex;
 volatile bool microphones_running = false;
 static bool audio_sensor_registered = false;
 static telemetry_sensor_id audio_sensor_id = 0;
+
+/* Bitmask of enabled channels (bit i == enum mic_channel i). */
+static volatile uint32_t enabled_channels_mask = 0;
+
+uint32_t mic_channels_running(void) { return enabled_channels_mask; }
+
+bool mic_channel_enable(enum mic_channel channel) {
+    if (channel < 0 || channel >= MIC_CHANNEL_COUNT) return false;
+    enabled_channels_mask |= (1U << channel);
+    return true;
+}
+
+void mic_channel_disable(enum mic_channel channel) {
+    if (channel < 0 || channel >= MIC_CHANNEL_COUNT) return;
+    enabled_channels_mask &= ~(1U << channel);
+}
 
 volatile uint32_t audio_frames_dropped = 0;
 
@@ -76,29 +92,12 @@ int microphones_init(I2S_HandleTypeDef* hi2s2, SPI_HandleTypeDef* hspi3, TIM_Han
 
     adpcm_init(&adpcm_encoder_state);
 
-    if (!audio_sensor_registered) {
-        int err = register_sensor(&audio_sensor_id, 10.0, 0.5,
-                                  (struct sensor_fb_data){
-                                      .align = 2,
-                                      .elem_size = sizeof(AudioFrame_t),
-                                      .max_elem = AUDIO_BUFFER_FRAMES,
-                                      .data_mutex_id = audio_mutex,
-                                      .buffer = audio_ring_buffer,
-                                      .read_pointer = &audio_read_ptr,
-                                      .write_pointer = &audio_write_ptr,
-                                      .id = SENSOR_ID_AUDIO,
-                                  });
-        if (err != HAL_OK) return HAL_ERROR;
-        audio_sensor_registered = true;
-    }
-
     return HAL_OK;
 }
 
 int microphones_start(void) {
     if (microphones_running) return HAL_OK;  // idempotent
     if (i2s2_handle == NULL || spi3_handle == NULL || tim9_handle == NULL || audio_mutex == NULL) return HAL_ERROR;
-
     /* Reset predictor state on stream start/restart */
     adpcm_init(&adpcm_encoder_state);
     cap_pos = 0;
@@ -109,11 +108,29 @@ int microphones_start(void) {
         if (xAudioTaskHandle == NULL) return HAL_ERROR;
     }
 
+    int err = register_sensor(&audio_sensor_id, 10.0, 0.5,
+                              (struct sensor_fb_data){
+                                  .align = 2,
+                                  .elem_size = sizeof(AudioFrame_t),
+                                  .max_elem = AUDIO_BUFFER_FRAMES,
+                                  .data_mutex_id = audio_mutex,
+                                  .buffer = audio_ring_buffer,
+                                  .read_pointer = &audio_read_ptr,
+                                  .write_pointer = &audio_write_ptr,
+                                  .id = SENSOR_ID_AUDIO,
+                              });
+    if (err != HAL_OK) {
+        vTaskDelete(xAudioTaskHandle);
+        xAudioTaskHandle = NULL;
+        return HAL_ERROR;
+    }
+    audio_sensor_registered = true;
+
     // Start the hardware last so no interrupt can fire while the module state is
     // still being set up.
     microphones_running = true;
 
-    int err = HAL_TIM_PWM_Start(tim9_handle, TIM_CHANNEL_2);
+    err = HAL_TIM_PWM_Start(tim9_handle, TIM_CHANNEL_2);
     if (err == HAL_OK) err = HAL_I2S_Receive_DMA(i2s2_handle, I2S_DMA_Buffer, 256 / 2);
     if (err == HAL_OK) err = HAL_SPI_Receive_DMA(spi3_handle, (uint8_t*)SPI_DMA_Buffer, 256);
     if (err != HAL_OK) {
@@ -126,6 +143,7 @@ int microphones_start(void) {
 
 void microphones_stop(void) {
     microphones_running = false;
+    enabled_channels_mask = 0;
 
     if (i2s2_handle != NULL) HAL_I2S_DMAStop(i2s2_handle);
     if (spi3_handle != NULL) HAL_SPI_DMAStop(spi3_handle);
@@ -140,21 +158,29 @@ void microphones_stop(void) {
         if (audio_mutex != NULL) osMutexRelease(audio_mutex);
     }
 
-    // The ring buffer is reset even though the sensor stays registered: this way a
-    // restart never replays stale audio to the user.
+    if (audio_sensor_registered) {
+        unregister_sensor(audio_sensor_id);
+        audio_sensor_registered = false;
+    }
+
+    // The ring buffer is reset so a restart never replays stale audio to the user.
     if (audio_mutex != NULL) audio_ring_clear();
 }
 
 /**
  * @brief Compresses a 160-sample (10 ms) PCM frame into an 84-byte IMA ADPCM block and pushes it to the ring buffer.
+ * @param channel Microphone channel the frame belongs to (enum mic_channel). Disabled channels are skipped.
  */
-void OnAudioFrameReady(const uint8_t* raw_bytes, const int16_t* pcm_samples) {
+void OnAudioFrameReady(const uint8_t* raw_bytes, const int16_t* pcm_samples, int channel) {
     (void)raw_bytes;
     if (!microphones_running || audio_mutex == NULL) return;
+    if (channel < 0 || channel >= MIC_CHANNEL_COUNT) return;
+    // Skip channels that are disabled (see mic_channel_enable()).
+    if ((enabled_channels_mask & (1U << channel)) == 0) return;
 
     const uint32_t capture_ms = HAL_GetTick() - AUDIO_FRAME_PERIOD_MS;
 
-    if (cap_pos + AUDIO_FRAME_SAMPLES <= CAP_SAMPLES) {
+    if (channel == MIC_CHANNEL_RIGHT && cap_pos + AUDIO_FRAME_SAMPLES <= CAP_SAMPLES) {
         memcpy(&cap_buf[cap_pos], pcm_samples, AUDIO_FRAME_SAMPLES * sizeof(int16_t));
         cap_pos += AUDIO_FRAME_SAMPLES;
     }
@@ -187,7 +213,10 @@ void OnAudioFrameReady(const uint8_t* raw_bytes, const int16_t* pcm_samples) {
     frame->metadata.sample_count = AUDIO_FRAME_SAMPLES;
     frame->metadata.timestamp_offset = 0;
     frame->metadata.offset = 0;
-    frame->metadata.channels = FripuckProtocol_Sensors_AudioChannel_Right;
+    frame->metadata.channels = (channel == MIC_CHANNEL_RIGHT)   ? FripuckProtocol_Sensors_AudioChannel_Right
+                               : (channel == MIC_CHANNEL_LEFT)  ? FripuckProtocol_Sensors_AudioChannel_Left
+                               : (channel == MIC_CHANNEL_FRONT) ? FripuckProtocol_Sensors_AudioChannel_Front
+                                                                : FripuckProtocol_Sensors_AudioChannel_Back;
 
     audio_write_ptr = next_write;
 

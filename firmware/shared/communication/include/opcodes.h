@@ -81,5 +81,11 @@ typedef struct {
 #define MASK_MOTORS (1UL << 13)
 #define MASK_GROUND (1UL << 14)
 #define MASK_ENCODERS (1UL << 15)
+// One bit per microphone channel, so each can be enabled on its own. The
+// microphones stream a lot of data: enable only what is needed.
+#define MASK_MIC_RIGHT (1UL << 16)
+#define MASK_MIC_LEFT (1UL << 17)
+#define MASK_MIC_FRONT (1UL << 18)
+#define MASK_MIC_BACK (1UL << 19)
 
 #endif

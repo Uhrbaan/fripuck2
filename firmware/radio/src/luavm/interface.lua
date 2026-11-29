@@ -27,7 +27,8 @@ encoders = nil
 --- Enables or disables hardware modules. Anything not mentioned keeps its state.
 --- Available keys: `mode_selector`, `ir_receiver`, `battery`, `proximity`,
 --- `ring_led_1`..`ring_led_7`, `body_led`, `front_led`, `tof`, `imu`, `camera`,
---- `motors`, `ground`, `encoders`.
+--- `motors`, `ground`, `encoders`, `mic_right`, `mic_left`, `mic_front`, `mic_back`.
+--- Each microphone streams a lot of data: enable only the channels you need.
 ---@param modules table Module name -> boolean.
 set_modules = function(modules)
 end

@@ -24,6 +24,10 @@ class ModuleMask(object):
     Motors = 8192
     Ground = 16384
     Encoders = 32768
+    MicRight = 65536
+    MicLeft = 131072
+    MicFront = 262144
+    MicBack = 524288
 
 
 class PlayMode(object):

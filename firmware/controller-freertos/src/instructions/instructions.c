@@ -17,6 +17,7 @@
 #include "imu/imu.h"
 #include "ground/ground.h"
 #include "encoder/encoder.h"
+#include "microphones/microphones.h"
 
 /* One lifecycle entry per hardware module driven by the enable mask. A module is
  * started when its mask bit appears and stopped when it disappears; bits whose
@@ -24,20 +25,96 @@
 struct module_lifecycle {
     const char* name;
     uint32_t mask;
-    int (*start)(void);
-    void (*stop)(void);
+    int (*start)(uint32_t mask);
+    void (*stop)(uint32_t mask);
 };
 
-static int start_proximity(void) { return proximity_start(&htim2, &hadc1); }
-static int start_ground(void) { return ground_start(NULL); }
-static int start_tof(void) { return tof_start(NULL); }
+static int start_proximity(uint32_t mask) {
+    (void)mask;
+    return proximity_start(&htim2, &hadc1);
+}
+static int start_imu(uint32_t mask) {
+    (void)mask;
+    return imu_start();
+}
+static int start_ground(uint32_t mask) {
+    (void)mask;
+    return ground_start(NULL);
+}
+static int start_encoders(uint32_t mask) {
+    (void)mask;
+    return encoder_start();
+}
+static int start_tof(uint32_t mask) {
+    (void)mask;
+    return tof_start(NULL);
+}
+static void stop_proximity(uint32_t mask) {
+    (void)mask;
+    proximity_stop();
+}
+static void stop_imu(uint32_t mask) {
+    (void)mask;
+    imu_stop();
+}
+static void stop_ground(uint32_t mask) {
+    (void)mask;
+    ground_stop();
+}
+static void stop_encoders(uint32_t mask) {
+    (void)mask;
+    encoder_stop();
+}
+static void stop_tof(uint32_t mask) {
+    (void)mask;
+    tof_stop();
+}
+
+/* Modules that should be running but whose start failed. They are retried on
+ * every later command instead of being torn down and recreated. */
+static uint32_t failed_mask = 0;
+
+static uint32_t active_mics = 0;
+
+/** @brief Applies the microphone bits of an enable mask. Shared pipeline, per-channel bits. */
+static void apply_microphones(const uint32_t mask) {
+    const uint32_t mic_bits = MASK_MIC_RIGHT | MASK_MIC_LEFT | MASK_MIC_FRONT | MASK_MIC_BACK;
+    static const enum mic_channel channels[] = {MIC_CHANNEL_RIGHT, MIC_CHANNEL_LEFT, MIC_CHANNEL_FRONT,
+                                                MIC_CHANNEL_BACK};
+    static const uint32_t channel_masks[] = {MASK_MIC_RIGHT, MASK_MIC_LEFT, MASK_MIC_FRONT, MASK_MIC_BACK};
+
+    const uint32_t wanted = mask & mic_bits;
+
+    if (wanted != active_mics) {
+        if (active_mics == 0) {
+            // First channel: bring the shared I2S/SPI capture pipeline up.
+            if (microphones_start() != HAL_OK) {
+                failed_mask |= mic_bits;
+                return;
+            }
+        }
+        for (size_t i = 0; i < sizeof(channels) / sizeof(channels[0]); i++) {
+            if ((wanted & channel_masks[i]) != (active_mics & channel_masks[i])) {
+                if (wanted & channel_masks[i]) {
+                    mic_channel_enable(channels[i]);
+                } else {
+                    mic_channel_disable(channels[i]);
+                }
+            }
+        }
+        active_mics = wanted;
+        if (active_mics == 0) microphones_stop();
+    }
+
+    failed_mask &= ~mic_bits;
+}
 
 static const struct module_lifecycle module_table[] = {
-    {"proximity", MASK_PROXIMITY, start_proximity, proximity_stop},
-    {"imu", MASK_IMU, imu_start, imu_stop},
-    {"ground", MASK_GROUND, start_ground, ground_stop},
-    {"encoders", MASK_ENCODERS, encoder_start, encoder_stop},
-    {"tof", MASK_TOF, start_tof, tof_stop},
+    {"proximity", MASK_PROXIMITY, start_proximity, stop_proximity},
+    {"imu", MASK_IMU, start_imu, stop_imu},
+    {"ground", MASK_GROUND, start_ground, stop_ground},
+    {"encoders", MASK_ENCODERS, start_encoders, stop_encoders},
+    {"tof", MASK_TOF, start_tof, stop_tof},
     // No driver yet: the bits are accepted and ignored on purpose.
     {"mode_selector", MASK_MODE_SELECTOR, NULL, NULL},
     {"ir_receiver", MASK_IR_RECEIVER, NULL, NULL},
@@ -55,10 +132,6 @@ const osThreadAttr_t instruction_task_attributes = {
 /* The mask the robot should be in: the last enable command received. It starts
  * at 0, matching the boot state (nothing is started by main.c). */
 static uint32_t desired_mask = 0;
-
-/* Modules that should be running but whose start failed. They are retried on
- * every later command instead of being torn down and recreated. */
-static uint32_t failed_mask = 0;
 
 static void set_leds_from_mask(uint32_t mask) {
     set_led(LED_1, (mask & MASK_LED_1) != 0);
@@ -86,6 +159,9 @@ void enable_instruction(uint32_t new_mask) {
     // chips consistent if the LED driver ever moves to the controller.
     set_leds_from_mask(new_mask);
 
+    // The four microphones share one pipeline but have one mask bit each.
+    apply_microphones(new_mask);
+
     for (size_t i = 0; i < MODULE_TABLE_SIZE; i++) {
         const struct module_lifecycle* m = &module_table[i];
         if (m->start == NULL || m->stop == NULL) continue;
@@ -98,13 +174,14 @@ void enable_instruction(uint32_t new_mask) {
         if (wanted && (bit_changed || retry)) {
             // (Re)start only when the module became wanted, or when it failed and
             // is wanted again. A redundant start is harmless (start is idempotent).
-            if (m->start() != HAL_OK) {
+            // Microphone channels share a pipeline, so they all get the new mask.
+            if (m->start(new_mask) != HAL_OK) {
                 failed_mask |= m->mask;
             } else {
                 failed_mask &= ~m->mask;
             }
         } else if (!wanted && (bit_changed || was_wanted)) {
-            m->stop();
+            m->stop(new_mask);
             failed_mask &= ~m->mask;
         }
     }

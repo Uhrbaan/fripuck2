@@ -103,6 +103,10 @@ class Custom(object):
     def GetRootAsCustom(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
+    @classmethod
+    def CustomBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x43\x4D\x4E\x44", size_prefixed=size_prefixed)
+
     # Custom
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
@@ -199,6 +203,10 @@ class EnableCommand(object):
     def GetRootAsEnableCommand(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
+    @classmethod
+    def EnableCommandBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x43\x4D\x4E\x44", size_prefixed=size_prefixed)
+
     # EnableCommand
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
@@ -289,6 +297,10 @@ class MoveTrajectory(object):
     def GetRootAsMoveTrajectory(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
+    @classmethod
+    def MoveTrajectoryBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x43\x4D\x4E\x44", size_prefixed=size_prefixed)
+
     # MoveTrajectory
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
@@ -449,6 +461,10 @@ class FileTransfer(object):
     def GetRootAsFileTransfer(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
+    @classmethod
+    def FileTransferBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x43\x4D\x4E\x44", size_prefixed=size_prefixed)
+
     # FileTransfer
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
@@ -605,6 +621,10 @@ class PlaySound(object):
     def GetRootAsPlaySound(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
+    @classmethod
+    def PlaySoundBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x43\x4D\x4E\x44", size_prefixed=size_prefixed)
+
     # PlaySound
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
@@ -767,6 +787,10 @@ class LedEntry(object):
     def GetRootAsLedEntry(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
+    @classmethod
+    def LedEntryBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x43\x4D\x4E\x44", size_prefixed=size_prefixed)
+
     # LedEntry
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
@@ -895,6 +919,10 @@ class SetLeds(object):
     def GetRootAsSetLeds(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
+    @classmethod
+    def SetLedsBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x43\x4D\x4E\x44", size_prefixed=size_prefixed)
+
     # SetLeds
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
@@ -1028,6 +1056,10 @@ class Notification(object):
     def GetRootAsNotification(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
+    @classmethod
+    def NotificationBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x43\x4D\x4E\x44", size_prefixed=size_prefixed)
+
     # Notification
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
@@ -1152,6 +1184,10 @@ class Command(object):
     def GetRootAsCommand(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
+    @classmethod
+    def CommandBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x43\x4D\x4E\x44", size_prefixed=size_prefixed)
+
     # Command
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
@@ -1252,6 +1288,10 @@ class CommandBatch(object):
     def GetRootAsCommandBatch(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
+    @classmethod
+    def CommandBatchBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x43\x4D\x4E\x44", size_prefixed=size_prefixed)
+
     # CommandBatch
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)

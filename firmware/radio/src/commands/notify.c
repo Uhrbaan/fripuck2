@@ -68,6 +68,9 @@ static void notify_send_text(FripuckProtocol_Commands_ErrorCode_enum_t code, con
     if (ns(CommandBatch_commands_push)(&notify_builder, command) == 0) err |= 1;
     err |= ns(CommandBatch_commands_end)(&notify_builder);
 
+    // End the flatbuffer
+    if (ns(CommandBatch_end_as_root)(&notify_builder) == 0) err |= 1;
+
     if (err != 0) {
         ESP_LOGE(TAG, "Could not build the notification");
         flatcc_builder_reset(&notify_builder);
@@ -86,6 +89,7 @@ static void notify_send_text(FripuckProtocol_Commands_ErrorCode_enum_t code, con
     static request_queue_item item;
     memcpy(item.buffer, buffer, size);
     item.size = size;
+    flatcc_builder_free(buffer);
 
     if (xQueueSend(tcp_transmit_queue, &item, pdMS_TO_TICKS(10)) != pdTRUE) {
         ESP_LOGW(TAG, "TCP transmit queue full, notification dropped");

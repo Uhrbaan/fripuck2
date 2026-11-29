@@ -86,10 +86,15 @@ def decode_ima_adpcm_block(block: np.ndarray) -> np.ndarray:
 class _AudioRawStream(io.RawIOBase):
     """Blocking file-like byte stream over live int16 PCM frames for third-party STT libraries."""
 
-    def __init__(self, history: "AudioHistory", timeout: Optional[float] = None):
+    def __init__(
+        self,
+        history: "AudioHistory",
+        channel: Optional[int] = None,
+        timeout: Optional[float] = None,
+    ):
         self._history = history
         self._timeout = timeout
-        self._q = history._register_stream_queue()
+        self._q = history._register_stream_queue(channel=channel)
         self._buf = bytearray()
         self._closed = False
 
@@ -126,7 +131,14 @@ class _AudioRawStream(io.RawIOBase):
 
 
 class AudioHistory(SensorHistory[np.ndarray]):
-    """Keeps int16 arrays of decoded PCM samples per 10 ms frame, with live playback and STT streaming."""
+    """Keeps per-channel int16 arrays of decoded 10 ms PCM frames, with live playback, STT streaming, and volume metrics."""
+
+    _CHANNEL_BLOBS = {
+        sensors.AudioChannel.Left: "AudioChannelLeftAsNumpy",
+        sensors.AudioChannel.Right: "AudioChannelRightAsNumpy",
+        sensors.AudioChannel.Front: "AudioChannelFrontAsNumpy",
+        sensors.AudioChannel.Back: "AudioChannelBackAsNumpy",
+    }
 
     def __init__(
         self,
@@ -135,29 +147,35 @@ class AudioHistory(SensorHistory[np.ndarray]):
         live_playback: bool = False,
         stream_queue_maxsize: int = 500,  # ~5 seconds of 10 ms frames per active consumer
         playback_channels=None,
+        default_channel: Optional[int] = None,
     ):
         super().__init__(size=size)
         self.sample_rate = sample_rate
         self._history_lock = threading.Lock()
 
-        # Which AudioChannel values are mixed into the live speaker output.
+        # Channel selection: None = auto-lock onto the first active channel received
+        self.default_channel: Optional[int] = default_channel
+        self._active_channel: Optional[int] = default_channel
+
+        # Per-channel rolling history buffers
+        self._channel_values: dict[int, deque[np.ndarray]] = {}
+        self._channel_timestamps: dict[int, deque[float]] = {}
+
+        # Live speaker output state
         if playback_channels is None:
-            # No explicit choice: play whichever channel a single-microphone setup
-            # uses (right historically, left if that is what the robot sends).
             self._playback_channels = {sensors.AudioChannel.Right, sensors.AudioChannel.Left}
         else:
             self._playback_channels = set(playback_channels)
-        self._playback_filled_by: Optional[int] = None  # channel currently owning the playback queue
+        self._playback_filled_by: Optional[int] = None
 
-        # Live speaker output state
         self._stream: Optional["sd.OutputStream"] = None
         self._play_queue: deque[int] = deque(maxlen=sample_rate * 2)  # Max 2s jitter buffer
         self._play_lock = threading.Lock()
         self._primed = False
         self._prebuffer_samples = int(sample_rate * 0.08)  # 80 ms jitter buffer before starting output
 
-        # External STT consumer queues (each consumer gets its own independent stream)
-        self._stream_queues: list[queue.Queue[Optional[np.ndarray]]] = []
+        # External STT consumer queues: list of (target_channel_or_None, queue)
+        self._stream_queues: list[tuple[Optional[int], queue.Queue[Optional[np.ndarray]]]] = []
         self._stream_queues_lock = threading.Lock()
         self._stream_queue_maxsize = stream_queue_maxsize
 
@@ -165,24 +183,41 @@ class AudioHistory(SensorHistory[np.ndarray]):
             self.start_live_playback()
 
     # ------------------------------------------------------------------
-    # Stream consumer registration (thread-safe fan-out from UDP thread)
+    # Channel helpers & stream consumer registration
     # ------------------------------------------------------------------
 
-    def _register_stream_queue(self) -> queue.Queue[Optional[np.ndarray]]:
+    @property
+    def available_channels(self) -> list[int]:
+        """Returns the list of AudioChannel values that have received data so far."""
+        with self._history_lock:
+            return list(self._channel_values.keys())
+
+    def _resolve_channel(self, channel: Optional[int]) -> Optional[int]:
+        if channel is not None:
+            return channel
+        if self.default_channel is not None:
+            return self.default_channel
+        return self._active_channel
+
+    def _register_stream_queue(
+        self, channel: Optional[int] = None
+    ) -> queue.Queue[Optional[np.ndarray]]:
         q: queue.Queue[Optional[np.ndarray]] = queue.Queue(maxsize=self._stream_queue_maxsize)
         with self._stream_queues_lock:
-            self._stream_queues.append(q)
+            self._stream_queues.append((channel, q))
         return q
 
     def _unregister_stream_queue(self, q: queue.Queue[Optional[np.ndarray]]) -> None:
         with self._stream_queues_lock:
-            if q in self._stream_queues:
-                self._stream_queues.remove(q)
+            self._stream_queues = [(ch, item) for (ch, item) in self._stream_queues if item is not q]
 
-    def _fanout_pcm(self, pcm: np.ndarray) -> None:
+    def _fanout_pcm(self, channel: int, pcm: np.ndarray) -> None:
         with self._stream_queues_lock:
-            queues = list(self._stream_queues)
-        for q in queues:
+            consumers = list(self._stream_queues)
+        for target_ch, q in consumers:
+            effective_ch = self._resolve_channel(target_ch)
+            if effective_ch != channel:
+                continue
             if q.full():
                 try:
                     q.get_nowait()  # Drop oldest frame rather than blocking UDP thread
@@ -196,9 +231,9 @@ class AudioHistory(SensorHistory[np.ndarray]):
     def close_streams(self) -> None:
         """Signals EOF (None) to all active iter_pcm() and as_raw_stream() consumers."""
         with self._stream_queues_lock:
-            queues = list(self._stream_queues)
+            consumers = list(self._stream_queues)
             self._stream_queues.clear()
-        for q in queues:
+        for _, q in consumers:
             try:
                 q.put_nowait(None)
             except queue.Full:
@@ -224,9 +259,12 @@ class AudioHistory(SensorHistory[np.ndarray]):
                 outdata.fill(0)
                 self._primed = False
 
-    def start_live_playback(self, device: Optional[int | str] = None):
+    def start_live_playback(self, device: Optional[int | str] = None, channel: Optional[int] = None):
         if sd is None:
             raise RuntimeError("sounddevice is not installed. Run: pip install sounddevice")
+        if channel is not None:
+            self._playback_channels = {channel}
+            self._playback_filled_by = channel
         if self._stream is not None:
             return
 
@@ -256,14 +294,6 @@ class AudioHistory(SensorHistory[np.ndarray]):
     # Packet parsing (runs on ConnectionManager UDP thread)
     # ------------------------------------------------------------------
 
-    # SensorBatch field name of the blob each AudioChannel enum value is stored in.
-    _CHANNEL_BLOBS = {
-        sensors.AudioChannel.Left: "AudioChannelLeftAsNumpy",
-        sensors.AudioChannel.Right: "AudioChannelRightAsNumpy",
-        sensors.AudioChannel.Front: "AudioChannelFrontAsNumpy",
-        sensors.AudioChannel.Back: "AudioChannelBackAsNumpy",
-    }
-
     def _parse(self, base_timestamp, batch: sensors.SensorBatch):
         count = batch.AudioMetadataLength()
         if count == 0:
@@ -271,16 +301,15 @@ class AudioHistory(SensorHistory[np.ndarray]):
 
         for i in range(count):
             meta = batch.AudioMetadata(i)
+            ch = meta.Channels()
             offset = meta.Offset()
             length = meta.Length()
 
-            # The blob of a frame is selected by its AudioMetadata.channels flag; a
-            # chunk sits at 'offset' inside the blob of its own channel.
-            getter = self._CHANNEL_BLOBS.get(meta.Channels())
+            getter = self._CHANNEL_BLOBS.get(ch)
             if getter is None:
                 continue
             blob = getattr(batch, getter)()
-            if blob is None:
+            if not isinstance(blob, np.ndarray) or blob.size == 0:
                 continue
 
             frame = np.asarray(blob[offset:offset + length], dtype=np.uint8)
@@ -293,20 +322,35 @@ class AudioHistory(SensorHistory[np.ndarray]):
                 print(f"Audio frame decode error: {exc}, skipping.")
                 continue
 
+            ts_sec = (base_timestamp + meta.TimestampOffset()) / 1000
+
             with self._history_lock:
-                self._add(pcm, (base_timestamp + meta.TimestampOffset()) / 1000)
+                if self._active_channel is None:
+                    self._active_channel = ch
 
-            self._fanout_pcm(pcm)
+                if ch not in self._channel_values:
+                    self._channel_values[ch] = deque(maxlen=self._size)
+                    self._channel_timestamps[ch] = deque(maxlen=self._size)
+                self._channel_values[ch].append(pcm)
+                self._channel_timestamps[ch].append(ts_sec)
 
-            # Only the microphones that are actually routed to the speaker are mixed
-            # into live playback (defaults to right/left, both channels of the same mono mix).
-            if meta.Channels() in self._playback_channels:
-                if self._stream is not None and self._stream.active:
+                # Keep base SensorHistory deque synced with the primary/active channel
+                primary = self.default_channel if self.default_channel is not None else self._active_channel
+                if ch == primary:
+                    self._add(pcm, ts_sec)
+
+            self._fanout_pcm(ch, pcm)
+
+            # Live playback: lock to the first matching channel so multiple channels don't interleave
+            if ch in self._playback_channels:
+                if self._playback_filled_by is None:
+                    self._playback_filled_by = ch
+                if ch == self._playback_filled_by and self._stream is not None and self._stream.active:
                     with self._play_lock:
                         self._play_queue.extend(pcm.tolist())
 
     # ------------------------------------------------------------------
-    # Rolling buffer & STT / external consumer helpers
+    # Formatting, Volume & Sound Localization Helpers
     # ------------------------------------------------------------------
 
     @staticmethod
@@ -328,30 +372,91 @@ class AudioHistory(SensorHistory[np.ndarray]):
             samples = pcm.astype(np.float32, copy=False)
         return float(np.sqrt(np.mean(np.square(samples))))
 
-    def get_pcm(self, dtype: Literal["int16", "float32"] = "int16") -> np.ndarray:
-        """Returns the entire buffered audio window concatenated as a 1D array."""
+    @classmethod
+    def pcm_to_volume(cls, pcm: np.ndarray, floor_db: float = -96.0) -> dict[str, float]:
+        """Converts a PCM array into volume metrics: ``rms`` [0..1], ``peak`` [0..1], and ``dbfs``."""
+        if pcm.size == 0:
+            return {"rms": 0.0, "peak": 0.0, "dbfs": floor_db}
+
+        if pcm.dtype == np.int16:
+            samples = pcm.astype(np.float32) / 32768.0
+        else:
+            samples = pcm.astype(np.float32, copy=False)
+
+        rms = float(np.sqrt(np.mean(np.square(samples))))
+        peak = float(np.max(np.abs(samples)))
+        dbfs = float(20.0 * np.log10(max(rms, 10.0 ** (floor_db / 20.0))))
+        return {"rms": rms, "peak": peak, "dbfs": dbfs}
+
+    def get_volume(
+        self,
+        channel: Optional[int] = None,
+        window_ms: int = 100,
+    ) -> dict[str, float]:
+        """Returns ``{'rms': ..., 'peak': ..., 'dbfs': ...}`` over the last ``window_ms`` for ``channel``."""
+        pcm = self.get_pcm(dtype="int16", channel=channel, last_ms=window_ms)
+        return self.pcm_to_volume(pcm)
+
+    def get_channel_volumes(self, window_ms: int = 100) -> dict[int, dict[str, float]]:
+        """Returns volume metrics for all active channels over the last ``window_ms``.
+
+        Keys are ``sensors.AudioChannel`` enum values, making it straightforward to
+        compare microphone levels for sound source localization.
+        """
+        n_frames = max(1, int(np.ceil(window_ms / 10.0)))  # Each frame is 10 ms (160 samples at 16 kHz)
         with self._history_lock:
-            frames = list(self._values)
+            snapshots = {
+                ch: list(buf)[-n_frames:]
+                for ch, buf in self._channel_values.items()
+                if buf
+            }
+        return {
+            ch: self.pcm_to_volume(np.concatenate(frames))
+            for ch, frames in snapshots.items()
+        }
+
+    # ------------------------------------------------------------------
+    # Rolling buffer & STT streaming methods (channel-selectable)
+    # ------------------------------------------------------------------
+
+    def get_pcm(
+        self,
+        dtype: Literal["int16", "float32"] = "int16",
+        channel: Optional[int] = None,
+        last_ms: Optional[int] = None,
+    ) -> np.ndarray:
+        """Returns buffered audio for ``channel`` (or the default/active channel) as a 1D array."""
+        with self._history_lock:
+            target_ch = self._resolve_channel(channel)
+            if target_ch is None or target_ch not in self._channel_values:
+                frames = []
+            else:
+                buf = self._channel_values[target_ch]
+                if last_ms is not None:
+                    n_frames = max(1, int(np.ceil(last_ms / 10.0)))
+                    frames = list(buf)[-n_frames:]
+                else:
+                    frames = list(buf)
+
         raw = np.concatenate(frames) if frames else np.empty(0, dtype=np.int16)
         return self._format_pcm(raw, dtype)
 
     def clear(self):
         with self._history_lock:
             super().clear()
+            self._channel_values.clear()
+            self._channel_timestamps.clear()
 
     def iter_pcm(
         self,
         chunk_ms: int = 500,
         dtype: Literal["int16", "float32"] = "int16",
+        channel: Optional[int] = None,
         timeout: Optional[float] = None,
     ) -> Iterator[np.ndarray]:
-        """Yields consecutive, non-overlapping PCM chunks of ``chunk_ms`` milliseconds.
-
-        Safe to consume from any worker thread while packets arrive on the UDP thread.
-        Stops cleanly if ``close_streams()`` is called or ``timeout`` expires without data.
-        """
+        """Yields consecutive, non-overlapping PCM chunks of ``chunk_ms`` ms for ``channel``."""
         target_samples = max(1, int(self.sample_rate * (chunk_ms / 1000.0)))
-        q = self._register_stream_queue()
+        q = self._register_stream_queue(channel=channel)
         buf: list[np.ndarray] = []
         buffered_samples = 0
 
@@ -384,12 +489,13 @@ class AudioHistory(SensorHistory[np.ndarray]):
         finally:
             self._unregister_stream_queue(q)
 
-    def as_raw_stream(self, timeout: Optional[float] = 2.0) -> io.BufferedReader:
-        """Returns a standard binary file-like object yielding 16 kHz mono int16 PCM bytes.
-
-        Compatible with libraries expecting ``.read(n)`` (e.g., Vosk, wave, SpeechRecognition).
-        """
-        return io.BufferedReader(_AudioRawStream(self, timeout=timeout))
+    def as_raw_stream(
+        self,
+        channel: Optional[int] = None,
+        timeout: Optional[float] = 2.0,
+    ) -> io.BufferedReader:
+        """Returns a binary file-like object yielding 16 kHz mono int16 PCM bytes for ``channel``."""
+        return io.BufferedReader(_AudioRawStream(self, channel=channel, timeout=timeout))
 
     def record_utterance(
         self,
@@ -399,14 +505,11 @@ class AudioHistory(SensorHistory[np.ndarray]):
         max_duration_s: float = 15.0,
         pre_roll_ms: int = 200,
         dtype: Literal["int16", "float32"] = "float32",
+        channel: Optional[int] = None,
         wait_timeout: Optional[float] = 10.0,
     ) -> np.ndarray:
-        """Blocks until speech starts, then captures until ``silence_ms`` of trailing silence.
-
-        Returns a 1D PCM array ready for Whisper/Vosk, or an empty array if no speech
-        occurred before ``wait_timeout``.
-        """
-        frame_ms = 20  # Evaluate VAD in 20 ms windows
+        """Blocks until speech starts on ``channel``, then captures until ``silence_ms`` of trailing silence."""
+        frame_ms = 20
         pre_roll_chunks = max(1, pre_roll_ms // frame_ms)
         silence_limit_chunks = max(1, silence_ms // frame_ms)
         min_speech_chunks = max(1, min_speech_ms // frame_ms)
@@ -418,7 +521,7 @@ class AudioHistory(SensorHistory[np.ndarray]):
         silent_chunks = 0
         deadline = time.monotonic() + wait_timeout if wait_timeout is not None else None
 
-        for chunk in self.iter_pcm(chunk_ms=frame_ms, dtype="int16", timeout=1.0):
+        for chunk in self.iter_pcm(chunk_ms=frame_ms, dtype="int16", channel=channel, timeout=1.0):
             now = time.monotonic()
             if not speaking and deadline is not None and now > deadline:
                 return np.empty(0, dtype=np.float32 if dtype == "float32" else np.int16)
@@ -446,7 +549,6 @@ class AudioHistory(SensorHistory[np.ndarray]):
                     if speech_chunks >= min_speech_chunks:
                         merged = np.concatenate(captured)
                         return self._format_pcm(merged, dtype)
-                    # False trigger (short click/pop): reset and keep waiting
                     speaking = False
                     captured.clear()
                     speech_chunks = 0
@@ -454,8 +556,8 @@ class AudioHistory(SensorHistory[np.ndarray]):
 
         return np.empty(0, dtype=np.float32 if dtype == "float32" else np.int16)
 
-    def save_wav(self, path: str):
-        pcm = self.get_pcm(dtype="int16")
+    def save_wav(self, path: str, channel: Optional[int] = None):
+        pcm = self.get_pcm(dtype="int16", channel=channel)
         with wave.open(path, "wb") as w:
             w.setnchannels(1)
             w.setsampwidth(2)

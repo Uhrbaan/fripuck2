@@ -304,20 +304,57 @@ struct sensor_info {
     float priority;
     float age;
     float age_step;
-    bool ended;  // FB doesn't allow modifying vectors after they are ended. We have to check for it and reset it.
+    bool registered;  // slot in use; do NOT infer this from fb_data: the audio sensor has no ring buffer
+    bool ended;       // FB doesn't allow modifying vectors after they are ended. We have to check for it and reset it.
     struct sensor_fb_data fb_data;
 };
 
 #define TELEMETRY_SENSOR_LIST_SIZE 16
 struct sensor_info registered_sensors[TELEMETRY_SENSOR_LIST_SIZE] = {0};
 
+/** @brief Number of frames waiting in a plain ring buffer sensor. */
+static uint32_t ring_available(const struct sensor_fb_data* fb) {
+    uint32_t rd = *(fb->read_pointer);
+    uint32_t wr = *(fb->write_pointer);
+    return (wr >= rd) ? (wr - rd) : (fb->max_elem - rd + wr);
+}
+
+/**
+ * @brief True if a registered sensor has something to send in this packet.
+ *
+ * Audio is special: it has no ring buffer of its own and sends whichever of its
+ * channels have data (pack_audio() does the locking, this is only a peek).
+ */
+static bool sensor_has_data(const struct sensor_info* s) {
+    if (s->fb_data.id == SENSOR_ID_AUDIO) {
+        for (uint32_t ch = 0; ch < mic_channel_count(); ch++) {
+            struct mic_pack_view v;
+            if (!mic_channel_view((enum mic_channel)ch, &v)) continue;
+            if (osMutexAcquire(v.mutex, 0) != osOK) continue;
+            struct sensor_fb_data shape = {.read_pointer = v.read_pointer,
+                                           .write_pointer = v.write_pointer,
+                                           .max_elem = v.max_elem};
+            bool has = ring_available(&shape) > 0;
+            osMutexRelease(v.mutex);
+            if (has) return true;
+        }
+        return false;
+    }
+
+    // A plain sensor: peek at its counters without taking the mutex (the producer
+    // only moves write_pointer, so a stale read can at worst skip one packet).
+    return ring_available(&s->fb_data) > 0;
+}
+
 int register_sensor(telemetry_sensor_id* out, float priority, float age_step, struct sensor_fb_data fb_data) {
     int i = 0;
     for (; i < TELEMETRY_SENSOR_LIST_SIZE; i++) {
-        if (registered_sensors[i].fb_data.read_pointer == NULL) {  // cannot be null so empty
+        if (!registered_sensors[i].registered) {
             registered_sensors[i].priority = priority;
             registered_sensors[i].age = 0.0;
             registered_sensors[i].age_step = age_step;
+            registered_sensors[i].ended = false;
+            registered_sensors[i].registered = true;
             registered_sensors[i].fb_data = fb_data;
             break;
         }
@@ -342,9 +379,10 @@ struct sensor_info* update_age_and_pick_sensor() {
         registered_sensors[i].age += registered_sensors[i].age_step;  // update age
         float priority = registered_sensors[i].age + registered_sensors[i].priority;
 
-        // Make sure that we have higher priority, that the vector wasn't already ended, and that it is a valid slot
-        if (priority > best_priority && registered_sensors[i].ended == false &&
-            registered_sensors[i].fb_data.buffer != NULL) {
+        // Only in-use slots that were not already packed in this packet and that
+        // actually have data to send (the audio sensor is not a ring buffer).
+        if (priority > best_priority && registered_sensors[i].registered && !registered_sensors[i].ended &&
+            sensor_has_data(&registered_sensors[i])) {
             best_priority = priority;
             s = &registered_sensors[i];
         }

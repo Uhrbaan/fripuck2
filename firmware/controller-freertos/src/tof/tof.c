@@ -12,6 +12,8 @@
 #include <cmsis_os.h>
 #include <vl53l0x_api.h>
 #include <stdio.h>
+#include <string.h>
+#include <stdbool.h>
 #include <FreeRTOS.h>
 
 #define MAX_GND_SAMPLES 30
@@ -42,18 +44,22 @@ static VL53L0X_DeviceInfo_t device_information = {0};
 
 extern osMutexId_t i2c_mutex;
 
+static volatile bool tof_running = false;
+static bool tof_sensor_registered = false;
+static telemetry_sensor_id tof_sensor_id = 0;
+
 void tof_task(void* argument) {
     uint32_t millisecond_delay = (uint32_t)argument / 1000;  // convert microseconds to milliseconds
     int err = 0;
     uint16_t distance = 0;
 
-    for (;;) {
+    while (1) {
         osMutexAcquire(tof_data_mutex, osWaitForever);
         err = tof_get_last_distance(&distance);
         if (err == 0) {
             // Only publish distance if measurement is valid. Error check could also be ignored.
-            tof_buffer[write_pointer % MAX_GND_SAMPLES].timestamp_offset = (uint16_t)pdTICKS_TO_MS(HAL_GetTick());
-            tof_buffer[write_pointer % MAX_GND_SAMPLES].distance = distance;
+            tof_buffer[write_pointer].timestamp_offset = (uint16_t)pdTICKS_TO_MS(HAL_GetTick());
+            tof_buffer[write_pointer].distance = distance;
             write_pointer = (write_pointer + 1) % MAX_GND_SAMPLES;
         }
         osMutexRelease(tof_data_mutex);
@@ -61,21 +67,73 @@ void tof_task(void* argument) {
     }
 }
 
-void tof_start_task(void* argument) {
-    static const osMutexAttr_t mutex_attributes = {"tof_data_mutex", osMutexRecursive | osMutexPrioInherit, NULL, 0};
-    tof_data_mutex = osMutexNew(&mutex_attributes);
-    tof_task_handle = osThreadNew(tof_task, (void*)TOF_HIGH_SPEED, &tof_task_attributes);
+int tof_start(void* argument) {
+    if (tof_running) return HAL_OK;  // idempotent
+    // Create a mutex so we can't read/modify the data while it is being updated
+    if (tof_data_mutex == NULL) {
+        static const osMutexAttr_t mutex_attributes = {"tof_data_mutex", osMutexRecursive | osMutexPrioInherit, NULL,
+                                                       0};
+        tof_data_mutex = osMutexNew(&mutex_attributes);
+        if (tof_data_mutex == NULL) return HAL_ERROR;
+    }
 
-    register_sensor(NULL, 5.0, 0.1,
-                    (struct sensor_fb_data){.align = 2,
-                                            .elem_size = sizeof(FripuckProtocol_Sensors_TofData_t),
-                                            .max_elem = MAX_GND_SAMPLES,
-                                            .data_mutex_id = tof_data_mutex,
-                                            .buffer = &tof_buffer,
-                                            .read_pointer = &read_pointer,
-                                            .write_pointer = &write_pointer,
-                                            .id = 3});
-    // TODO: explain where the magic numbers (align, id, size) come from, and look into if they can be evaluated
+    read_pointer = 0;
+    write_pointer = 0;
+    memset(tof_buffer, 0, sizeof(tof_buffer));
+
+    tof_running = true;
+    void* period = (argument != NULL) ? argument : (void*)TOF_HIGH_SPEED;
+    tof_task_handle = osThreadNew(tof_task, period, &tof_task_attributes);
+    if (tof_task_handle == NULL) {
+        tof_running = false;
+        return HAL_ERROR;
+    }
+
+    int err = register_sensor(&tof_sensor_id, 5.0, 0.1,
+                              (struct sensor_fb_data){
+                                  .align = 2,
+                                  .elem_size = sizeof(FripuckProtocol_Sensors_TofData_t),
+                                  .max_elem = MAX_GND_SAMPLES,
+                                  .data_mutex_id = tof_data_mutex,
+                                  .buffer = &tof_buffer,
+                                  .read_pointer = &read_pointer,
+                                  .write_pointer = &write_pointer,
+                                  .id = 3,
+                              });
+    if (err != HAL_OK) {
+        tof_running = false;
+        // Make sure the task is not holding the data mutex when it is deleted.
+        osMutexAcquire(tof_data_mutex, osWaitForever);
+        vTaskDelete(tof_task_handle);
+        tof_task_handle = NULL;
+        osMutexRelease(tof_data_mutex);
+        return HAL_ERROR;
+    }
+    tof_sensor_registered = true;
+
+    return HAL_OK;
+}
+
+void tof_stop(void) {
+    tof_running = false;
+
+    if (tof_task_handle != NULL) {
+        // Make sure the task is not holding the data mutex when it is deleted,
+        // otherwise the mutex would stay locked forever.
+        if (tof_data_mutex != NULL) osMutexAcquire(tof_data_mutex, osWaitForever);
+        vTaskDelete(tof_task_handle);
+        tof_task_handle = NULL;
+        if (tof_data_mutex != NULL) osMutexRelease(tof_data_mutex);
+    }
+
+    if (tof_sensor_registered) {
+        unregister_sensor(tof_sensor_id);
+        tof_sensor_registered = false;
+    }
+
+    read_pointer = 0;
+    write_pointer = 0;
+    memset(tof_buffer, 0, sizeof(tof_buffer));
 }
 
 /** Initialize the time of flight sensor on the chip.

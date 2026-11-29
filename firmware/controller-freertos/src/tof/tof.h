@@ -13,7 +13,15 @@ struct tof_reading_t {
 };
 
 uint32_t pack_tof_to_vector(flatcc_builder_t* builder, uint32_t limit);
-void tof_start_task(void* argument);
+
+/** @brief Starts sampling the TOF into the telemetry ring buffer.
+ * Idempotent: calling it while already running returns HAL_OK.
+ * @param argument Sampling period hint of the accuracy enum (TOF_HIGH_SPEED, ...), or NULL for TOF_HIGH_SPEED.
+ */
+int tof_start(void* argument);
+
+/** @brief Stops sampling and unregisters the sensor. */
+void tof_stop(void);
 
 /** @brief Possible accuracy configurations of the TOF.
  * Enumeration of all the possible configurations of the Time of Flight.

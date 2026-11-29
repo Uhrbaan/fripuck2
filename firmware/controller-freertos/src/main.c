@@ -122,7 +122,6 @@ void StartDefaultTask(void* argument) {
     // carries encoder samples.
     err = encoder_start();
     if (err != 0) set_led(4, true);
-    tof_start_task(NULL);
     telemetry_start_task(NULL);
 
     err = microphones_init(&hi2s2, &hspi3, &htim9);

@@ -13,6 +13,7 @@
 #include "core/adc.h"
 #include "core/tim.h"
 #include "prox/prox.h"
+#include "tof/tof.h"
 #include "imu/imu.h"
 #include "ground/ground.h"
 #include "encoder/encoder.h"
@@ -29,17 +30,18 @@ struct module_lifecycle {
 
 static int start_proximity(void) { return proximity_start(&htim2, &hadc1); }
 static int start_ground(void) { return ground_start(NULL); }
+static int start_tof(void) { return tof_start(NULL); }
 
 static const struct module_lifecycle module_table[] = {
     {"proximity", MASK_PROXIMITY, start_proximity, proximity_stop},
     {"imu", MASK_IMU, imu_start, imu_stop},
     {"ground", MASK_GROUND, start_ground, ground_stop},
     {"encoders", MASK_ENCODERS, encoder_start, encoder_stop},
+    {"tof", MASK_TOF, start_tof, tof_stop},
     // No driver yet: the bits are accepted and ignored on purpose.
     {"mode_selector", MASK_MODE_SELECTOR, NULL, NULL},
     {"ir_receiver", MASK_IR_RECEIVER, NULL, NULL},
     {"battery", MASK_BATTERY, NULL, NULL},
-    {"tof", MASK_TOF, NULL, NULL},
     {"camera", MASK_CAMERA, NULL, NULL},
     {"motors", MASK_MOTORS, NULL, NULL},
 };

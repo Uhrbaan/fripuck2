@@ -95,8 +95,8 @@ void spi_receiver(void* pvParameters) {
         // can pick up a new controller (after a reboot it would otherwise keep
         // waiting for packets from a chip that is already transmitting again).
         if (xQueueReceive(spi_free_queue, &current_packet, pdMS_TO_TICKS(SPI_FREE_POOL_TIMEOUT_MS)) != pdTRUE) {
-            ESP_LOGW(TAG, "No free SPI packet in %u ms, controller seems silent.",
-                     (unsigned)SPI_FREE_POOL_TIMEOUT_MS);
+            // ESP_LOGW(TAG, "No free SPI packet in %u ms, controller seems silent.",
+            //          (unsigned)SPI_FREE_POOL_TIMEOUT_MS);
             continue;
         }
 

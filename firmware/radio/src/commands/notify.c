@@ -44,7 +44,7 @@ static void notify_send_text(FripuckProtocol_Commands_ErrorCode_enum_t code, con
     }
 
     int err = 0;
-    err |= ns(CommandBatch_start_as_root_with_size)(&notify_builder);
+    err |= ns(CommandBatch_start_as_root)(&notify_builder);
     err |= ns(CommandBatch_timestamp_add)(&notify_builder, (uint64_t)(xTaskGetTickCount() * portTICK_PERIOD_MS));
 
     err |= ns(Notification_start)(&notify_builder);
@@ -101,8 +101,8 @@ void notify_send(FripuckProtocol_Commands_ErrorCode_enum_t code, const char* fil
     notify_send_text(code, filename, slot, message);
 }
 
-void notify_printf(FripuckProtocol_Commands_ErrorCode_enum_t code, const char* filename, int8_t slot,
-                   const char* fmt, ...) {
+void notify_printf(FripuckProtocol_Commands_ErrorCode_enum_t code, const char* filename, int8_t slot, const char* fmt,
+                   ...) {
     char message[NOTIFY_MAX_MESSAGE];
     va_list args;
     va_start(args, fmt);

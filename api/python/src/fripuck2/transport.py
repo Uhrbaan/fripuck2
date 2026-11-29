@@ -11,16 +11,6 @@ from ._generated import commands_generated as commands
 from ._generated import sensors_generated as sensors
 from .connection_manager import ConnectionManager
 
-
-def _is_size_prefixed_table(data: bytes) -> bool:
-    """True if ``data`` looks like a size-prefixed FlatBuffer (commands have no identifier)."""
-    import struct
-
-    size = struct.unpack_from("<I", data, 0)[0]
-    root = struct.unpack_from("<I", data, 4)[0]
-    return 4 <= size <= len(data) and 4 <= root < size
-
-
 class RobotNotificationError(RuntimeError):
     """Raised in strict mode when the robot reports an error (see ``Notification``)."""
 
@@ -84,9 +74,9 @@ class TransportMixin:
             return
 
         try:
-            if sensors.SensorBatch.SensorBatchBufferHasIdentifier(data, 0, size_prefixed=True):
+            if sensors.SensorBatch.SensorBatchBufferHasIdentifier(data, 0, size_prefixed=False):
                 self._parse_sensor_batch(data)
-            elif _is_size_prefixed_table(data):
+            elif commands.CommandBatch.CommandBatchBufferHasIdentifier(data, 0, size_prefixed=False):
                 self._parse_command_batch(data)
             else:
                 print(f"Couldn't parse packet ({len(data)} bytes, {data[:8].hex(' ')})")
@@ -94,7 +84,7 @@ class TransportMixin:
             print(f"Error while parsing a robot packet: {exc}")
 
     def _parse_sensor_batch(self, data: bytes):
-        batch = sensors.SensorBatch.GetRootAsSensorBatch(data, 4)
+        batch = sensors.SensorBatch.GetRootAsSensorBatch(data, 0)
         base_timestamp = batch.BaseTimestamp()
         self.tof._parse(base_timestamp, batch)
         self.prox._parse(base_timestamp, batch)
@@ -111,13 +101,16 @@ class TransportMixin:
         so the user can inspect the last one, and printed unless the robot was asked
         to be quiet about them.
         """
+        print(f"Recieved command: {bytes.hex(data[:32])}")
+        
         if len(data) < 8:
             return
         # Size-prefixed buffer: the root table offset starts after the 4-byte size.
-        batch = commands.CommandBatch.GetRootAsCommandBatch(data, 4)
+        batch = commands.CommandBatch.GetRootAsCommandBatch(data, 0)
 
         for i in range(batch.CommandsLength()):
             command = batch.Commands(i)
+            print(f"Command type: {command.CommandType()}")
             if command.CommandType() != commands.Instruction.Notification:
                 continue
             # Command.Command() returns a generic Table; the concrete type must be
@@ -130,6 +123,8 @@ class TransportMixin:
     def _handle_notification(self, notification: "commands.NotificationT"):
         """Applies one Notification packet: stores it and reports it to the user."""
         # The generated object API keeps FlatBuffer strings as bytes.
+        print(f"Got Notification: code={notification.code}, message={notification.message}")
+        
         if isinstance(notification.message, bytes):
             notification.message = notification.message.decode(errors="replace")
         if isinstance(notification.filename, bytes):

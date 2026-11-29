@@ -151,8 +151,8 @@ static void handle_file_transfer(FripuckProtocol_Commands_FileTransfer_table_t f
     int close_err = fclose(f);
     if (written != content_len || close_err != 0) {
         ESP_LOGE(TAG, "Incomplete write of %s: %zu of %zu bytes", filepath, written, content_len);
-        notify_printf(FripuckProtocol_Commands_ErrorCode_WriteFailed, filename, slot,
-                      "Wrote only %u of %u bytes to %s", (unsigned)written, (unsigned)content_len, filepath);
+        notify_printf(FripuckProtocol_Commands_ErrorCode_WriteFailed, filename, slot, "Wrote only %u of %u bytes to %s",
+                      (unsigned)written, (unsigned)content_len, filepath);
         return;
     }
 
@@ -277,7 +277,12 @@ void process_command(FripuckProtocol_Commands_Command_table_t cmd) {
 }
 
 void command_receive(const uint8_t* data, uint32_t length) {
-    int ret = FripuckProtocol_Commands_CommandBatch_verify_as_root_with_size(data, length);
+    if (length < 4) return;
+
+    ESP_LOGI("COMMANDS", "id@8 = %02x %02x %02x %02x, fid = %s", data[8], data[9], data[10], data[11],
+             FripuckProtocol_Commands_CommandBatch_identifier);
+
+    int ret = FripuckProtocol_Commands_CommandBatch_verify_as_root(data + 4, length - 4);
     if (ret != 0) {
         ESP_LOGE("COMMANDS", "Could not verify incoming commands. Error: %s", flatcc_verify_error_string(ret));
         return;

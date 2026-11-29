@@ -11,9 +11,8 @@
 #include <stdalign.h>
 #endif
 #include "flatcc/flatcc_prologue.h"
-#ifndef flatbuffers_identifier
-#define flatbuffers_identifier 0
-#endif
+#undef flatbuffers_identifier
+#define flatbuffers_identifier "CMND"
 #ifndef flatbuffers_extension
 #define flatbuffers_extension "bin"
 #endif
@@ -65,11 +64,11 @@ typedef struct FripuckProtocol_Commands_CommandBatch_table *FripuckProtocol_Comm
 typedef const flatbuffers_uoffset_t *FripuckProtocol_Commands_CommandBatch_vec_t;
 typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_CommandBatch_mutable_vec_t;
 #ifndef FripuckProtocol_Commands_Custom_file_identifier
-#define FripuckProtocol_Commands_Custom_file_identifier 0
+#define FripuckProtocol_Commands_Custom_file_identifier "CMND"
 #endif
 /* deprecated, use FripuckProtocol_Commands_Custom_file_identifier */
 #ifndef FripuckProtocol_Commands_Custom_identifier
-#define FripuckProtocol_Commands_Custom_identifier 0
+#define FripuckProtocol_Commands_Custom_identifier "CMND"
 #endif
 #define FripuckProtocol_Commands_Custom_type_hash ((flatbuffers_thash_t)0xc26c9bb8)
 #define FripuckProtocol_Commands_Custom_type_identifier "\xb8\x9b\x6c\xc2"
@@ -77,11 +76,11 @@ typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_CommandBatch_mutable_vec
 #define FripuckProtocol_Commands_Custom_file_extension "bin"
 #endif
 #ifndef FripuckProtocol_Commands_EnableCommand_file_identifier
-#define FripuckProtocol_Commands_EnableCommand_file_identifier 0
+#define FripuckProtocol_Commands_EnableCommand_file_identifier "CMND"
 #endif
 /* deprecated, use FripuckProtocol_Commands_EnableCommand_file_identifier */
 #ifndef FripuckProtocol_Commands_EnableCommand_identifier
-#define FripuckProtocol_Commands_EnableCommand_identifier 0
+#define FripuckProtocol_Commands_EnableCommand_identifier "CMND"
 #endif
 #define FripuckProtocol_Commands_EnableCommand_type_hash ((flatbuffers_thash_t)0x67fc9f5d)
 #define FripuckProtocol_Commands_EnableCommand_type_identifier "\x5d\x9f\xfc\x67"
@@ -89,11 +88,11 @@ typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_CommandBatch_mutable_vec
 #define FripuckProtocol_Commands_EnableCommand_file_extension "bin"
 #endif
 #ifndef FripuckProtocol_Commands_MoveTrajectory_file_identifier
-#define FripuckProtocol_Commands_MoveTrajectory_file_identifier 0
+#define FripuckProtocol_Commands_MoveTrajectory_file_identifier "CMND"
 #endif
 /* deprecated, use FripuckProtocol_Commands_MoveTrajectory_file_identifier */
 #ifndef FripuckProtocol_Commands_MoveTrajectory_identifier
-#define FripuckProtocol_Commands_MoveTrajectory_identifier 0
+#define FripuckProtocol_Commands_MoveTrajectory_identifier "CMND"
 #endif
 #define FripuckProtocol_Commands_MoveTrajectory_type_hash ((flatbuffers_thash_t)0x3ba6524f)
 #define FripuckProtocol_Commands_MoveTrajectory_type_identifier "\x4f\x52\xa6\x3b"
@@ -101,11 +100,11 @@ typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_CommandBatch_mutable_vec
 #define FripuckProtocol_Commands_MoveTrajectory_file_extension "bin"
 #endif
 #ifndef FripuckProtocol_Commands_FileTransfer_file_identifier
-#define FripuckProtocol_Commands_FileTransfer_file_identifier 0
+#define FripuckProtocol_Commands_FileTransfer_file_identifier "CMND"
 #endif
 /* deprecated, use FripuckProtocol_Commands_FileTransfer_file_identifier */
 #ifndef FripuckProtocol_Commands_FileTransfer_identifier
-#define FripuckProtocol_Commands_FileTransfer_identifier 0
+#define FripuckProtocol_Commands_FileTransfer_identifier "CMND"
 #endif
 #define FripuckProtocol_Commands_FileTransfer_type_hash ((flatbuffers_thash_t)0x5bacd446)
 #define FripuckProtocol_Commands_FileTransfer_type_identifier "\x46\xd4\xac\x5b"
@@ -113,11 +112,11 @@ typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_CommandBatch_mutable_vec
 #define FripuckProtocol_Commands_FileTransfer_file_extension "bin"
 #endif
 #ifndef FripuckProtocol_Commands_PlaySound_file_identifier
-#define FripuckProtocol_Commands_PlaySound_file_identifier 0
+#define FripuckProtocol_Commands_PlaySound_file_identifier "CMND"
 #endif
 /* deprecated, use FripuckProtocol_Commands_PlaySound_file_identifier */
 #ifndef FripuckProtocol_Commands_PlaySound_identifier
-#define FripuckProtocol_Commands_PlaySound_identifier 0
+#define FripuckProtocol_Commands_PlaySound_identifier "CMND"
 #endif
 #define FripuckProtocol_Commands_PlaySound_type_hash ((flatbuffers_thash_t)0xc9014598)
 #define FripuckProtocol_Commands_PlaySound_type_identifier "\x98\x45\x01\xc9"
@@ -125,11 +124,11 @@ typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_CommandBatch_mutable_vec
 #define FripuckProtocol_Commands_PlaySound_file_extension "bin"
 #endif
 #ifndef FripuckProtocol_Commands_RgbColor_file_identifier
-#define FripuckProtocol_Commands_RgbColor_file_identifier 0
+#define FripuckProtocol_Commands_RgbColor_file_identifier "CMND"
 #endif
 /* deprecated, use FripuckProtocol_Commands_RgbColor_file_identifier */
 #ifndef FripuckProtocol_Commands_RgbColor_identifier
-#define FripuckProtocol_Commands_RgbColor_identifier 0
+#define FripuckProtocol_Commands_RgbColor_identifier "CMND"
 #endif
 #define FripuckProtocol_Commands_RgbColor_type_hash ((flatbuffers_thash_t)0xa389f475)
 #define FripuckProtocol_Commands_RgbColor_type_identifier "\x75\xf4\x89\xa3"
@@ -137,11 +136,11 @@ typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_CommandBatch_mutable_vec
 #define FripuckProtocol_Commands_RgbColor_file_extension "bin"
 #endif
 #ifndef FripuckProtocol_Commands_LedEntry_file_identifier
-#define FripuckProtocol_Commands_LedEntry_file_identifier 0
+#define FripuckProtocol_Commands_LedEntry_file_identifier "CMND"
 #endif
 /* deprecated, use FripuckProtocol_Commands_LedEntry_file_identifier */
 #ifndef FripuckProtocol_Commands_LedEntry_identifier
-#define FripuckProtocol_Commands_LedEntry_identifier 0
+#define FripuckProtocol_Commands_LedEntry_identifier "CMND"
 #endif
 #define FripuckProtocol_Commands_LedEntry_type_hash ((flatbuffers_thash_t)0x8febefe0)
 #define FripuckProtocol_Commands_LedEntry_type_identifier "\xe0\xef\xeb\x8f"
@@ -149,11 +148,11 @@ typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_CommandBatch_mutable_vec
 #define FripuckProtocol_Commands_LedEntry_file_extension "bin"
 #endif
 #ifndef FripuckProtocol_Commands_SetLeds_file_identifier
-#define FripuckProtocol_Commands_SetLeds_file_identifier 0
+#define FripuckProtocol_Commands_SetLeds_file_identifier "CMND"
 #endif
 /* deprecated, use FripuckProtocol_Commands_SetLeds_file_identifier */
 #ifndef FripuckProtocol_Commands_SetLeds_identifier
-#define FripuckProtocol_Commands_SetLeds_identifier 0
+#define FripuckProtocol_Commands_SetLeds_identifier "CMND"
 #endif
 #define FripuckProtocol_Commands_SetLeds_type_hash ((flatbuffers_thash_t)0xa0ecaa27)
 #define FripuckProtocol_Commands_SetLeds_type_identifier "\x27\xaa\xec\xa0"
@@ -161,11 +160,11 @@ typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_CommandBatch_mutable_vec
 #define FripuckProtocol_Commands_SetLeds_file_extension "bin"
 #endif
 #ifndef FripuckProtocol_Commands_Notification_file_identifier
-#define FripuckProtocol_Commands_Notification_file_identifier 0
+#define FripuckProtocol_Commands_Notification_file_identifier "CMND"
 #endif
 /* deprecated, use FripuckProtocol_Commands_Notification_file_identifier */
 #ifndef FripuckProtocol_Commands_Notification_identifier
-#define FripuckProtocol_Commands_Notification_identifier 0
+#define FripuckProtocol_Commands_Notification_identifier "CMND"
 #endif
 #define FripuckProtocol_Commands_Notification_type_hash ((flatbuffers_thash_t)0x1057f054)
 #define FripuckProtocol_Commands_Notification_type_identifier "\x54\xf0\x57\x10"
@@ -173,11 +172,11 @@ typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_CommandBatch_mutable_vec
 #define FripuckProtocol_Commands_Notification_file_extension "bin"
 #endif
 #ifndef FripuckProtocol_Commands_Command_file_identifier
-#define FripuckProtocol_Commands_Command_file_identifier 0
+#define FripuckProtocol_Commands_Command_file_identifier "CMND"
 #endif
 /* deprecated, use FripuckProtocol_Commands_Command_file_identifier */
 #ifndef FripuckProtocol_Commands_Command_identifier
-#define FripuckProtocol_Commands_Command_identifier 0
+#define FripuckProtocol_Commands_Command_identifier "CMND"
 #endif
 #define FripuckProtocol_Commands_Command_type_hash ((flatbuffers_thash_t)0xd1c0ccc8)
 #define FripuckProtocol_Commands_Command_type_identifier "\xc8\xcc\xc0\xd1"
@@ -185,11 +184,11 @@ typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_CommandBatch_mutable_vec
 #define FripuckProtocol_Commands_Command_file_extension "bin"
 #endif
 #ifndef FripuckProtocol_Commands_CommandBatch_file_identifier
-#define FripuckProtocol_Commands_CommandBatch_file_identifier 0
+#define FripuckProtocol_Commands_CommandBatch_file_identifier "CMND"
 #endif
 /* deprecated, use FripuckProtocol_Commands_CommandBatch_file_identifier */
 #ifndef FripuckProtocol_Commands_CommandBatch_identifier
-#define FripuckProtocol_Commands_CommandBatch_identifier 0
+#define FripuckProtocol_Commands_CommandBatch_identifier "CMND"
 #endif
 #define FripuckProtocol_Commands_CommandBatch_type_hash ((flatbuffers_thash_t)0x6cae4260)
 #define FripuckProtocol_Commands_CommandBatch_type_identifier "\x60\x42\xae\x6c"

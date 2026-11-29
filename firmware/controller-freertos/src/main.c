@@ -98,6 +98,10 @@ const osThreadAttr_t motionTask_attributes = {
 void StartDefaultTask(void* argument) {
     int err = 0;
 
+    // Only the buses and the mandatory services are started here. Every sensor
+    // and actuator module is enabled by the first EnableCommand from the radio, so
+    // a script only pays for what it asks for (set_modules(...)).
+
     err = i2c_init(&hi2c1);
     configASSERT(err == 0);
     err = tof_init(&hi2c1, TOF_HIGH_SPEED);
@@ -105,37 +109,23 @@ void StartDefaultTask(void* argument) {
     spi_bus_init(&hspi1);
 
     // Motors must be initialised now so the step timers are armed, but the motion
-    // control task starts on the first trajectory (start_trajectory()).
+    // control task is only created by motors_start() or the first trajectory.
     motors_init(&htim3, &htim4);
-    err = proximity_start(&htim2, &hadc1);
-    if (err != 0) set_led(4, true);
-    err = imu_start();
-    if (err != 0) set_led(4, true);
+
     // Create the queue/handler before arming UART RX, otherwise a packet arriving
     // in the window between uart_init() and start_instruction_handler() is dropped
     // (xQueueSendFromISR on a NULL queue).
     start_instruction_handler(10);
     uart_init(&huart3, prepare_and_send_instruction);
-    err = ground_start(NULL);
-    if (err != 0) set_led(5, true);
-    // Start the encoder counter before telemetry so the first packet already
-    // carries encoder samples.
-    err = encoder_start();
-    if (err != 0) set_led(4, true);
+
     telemetry_start_task(NULL);
 
     err = microphones_init(&hi2s2, &hspi3, &htim9);
     assert(err == 0);
 
-    // bb_scan();
-    // xclk_test();
-    // scan_when_alive();
-
-    camera_start();
-    // cam_signal_probe();
-
     // The MML player owns the audio output init (speaker_init is called once from
-    // mml_player_init); do not call speaker_init() separately here.
+    // mml_player_init); do not call speaker_init() separately here. It is part of
+    // the mandatory boot, not of the module mask: it needs no sample stream.
     mml_player_init();
     // mml_play("T600 V3 I2 do&la&>do", MML_FORCE_REPLACE);
 

@@ -22,7 +22,11 @@
 
 /* One lifecycle entry per hardware module driven by the enable mask. A module is
  * started when its mask bit appears and stopped when it disappears; bits whose
- * module does not exist yet keep a NULL entry and are accepted-and-ignored. */
+ * module does not exist yet keep a NULL entry and are accepted-and-ignored.
+ *
+ * Nothing is started at boot: the first EnableCommand received defines the
+ * initial state, so a script only pays for the modules it asks for.
+ */
 struct module_lifecycle {
     const char* name;
     uint32_t mask;
@@ -132,12 +136,13 @@ static const struct module_lifecycle module_table[] = {
     {"ground", MASK_GROUND, start_ground, stop_ground},
     {"encoders", MASK_ENCODERS, start_encoders, stop_encoders},
     {"tof", MASK_TOF, start_tof, stop_tof},
-    // No driver yet: the bits are accepted and ignored on purpose.
+    {"camera", MASK_CAMERA, start_camera, stop_camera},
+    {"motors", MASK_MOTORS, start_motors, stop_motors},
+    // No driver yet: the bits are accepted and ignored on purpose. Keeping the
+    // entries makes this table the single list of known modules.
     {"mode_selector", MASK_MODE_SELECTOR, NULL, NULL},
     {"ir_receiver", MASK_IR_RECEIVER, NULL, NULL},
     {"battery", MASK_BATTERY, NULL, NULL},
-    {"camera", MASK_CAMERA, start_camera, stop_camera},
-    {"motors", MASK_MOTORS, start_motors, stop_motors},
 };
 #define MODULE_TABLE_SIZE (sizeof(module_table) / sizeof(module_table[0]))
 

@@ -26,7 +26,8 @@ class PeripheralMixin:
 
         Available modules: ``mode_selector``, ``ir_receiver``, ``battery``,
         ``proximity``, ``led_1``, ``led_3``, ``led_5``, ``led_7``, ``body_led``,
-        ``front_led``, ``tof``, ``imu``, ``camera``, ``motors``, ``ground``.
+        ``front_led``, ``tof``, ``imu``, ``camera``, ``motors``, ``ground``,
+        ``encoders``.
 
         .. note::
             The firmware's Lua API calls the ring LEDs ``ring_led_1`` ...

@@ -519,27 +519,33 @@ class EncoderData(object):
 
     @classmethod
     def SizeOf(cls):
-        return 12
+        return 20
 
     # EncoderData
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
 
     # EncoderData
-    def LeftSteps(self): return self._tab.Get(flatbuffers.number_types.Int32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(0))
+    def LeftForward(self): return self._tab.Get(flatbuffers.number_types.Uint32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(0))
     # EncoderData
-    def RightSteps(self): return self._tab.Get(flatbuffers.number_types.Int32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(4))
+    def LeftBackward(self): return self._tab.Get(flatbuffers.number_types.Uint32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(4))
     # EncoderData
-    def TimestampOffset(self): return self._tab.Get(flatbuffers.number_types.Uint16Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(8))
+    def RightForward(self): return self._tab.Get(flatbuffers.number_types.Uint32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(8))
     # EncoderData
-    def Padding(self): return self._tab.Get(flatbuffers.number_types.Uint16Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(10))
+    def RightBackward(self): return self._tab.Get(flatbuffers.number_types.Uint32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(12))
+    # EncoderData
+    def TimestampOffset(self): return self._tab.Get(flatbuffers.number_types.Uint16Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(16))
+    # EncoderData
+    def Flags(self): return self._tab.Get(flatbuffers.number_types.Uint16Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(18))
 
-def CreateEncoderData(builder, leftSteps, rightSteps, timestampOffset, padding):
-    builder.Prep(4, 12)
-    builder.PrependUint16(padding)
+def CreateEncoderData(builder, leftForward, leftBackward, rightForward, rightBackward, timestampOffset, flags):
+    builder.Prep(4, 20)
+    builder.PrependUint16(flags)
     builder.PrependUint16(timestampOffset)
-    builder.PrependInt32(rightSteps)
-    builder.PrependInt32(leftSteps)
+    builder.PrependUint32(rightBackward)
+    builder.PrependUint32(rightForward)
+    builder.PrependUint32(leftBackward)
+    builder.PrependUint32(leftForward)
     return builder.Offset()
 
 
@@ -548,15 +554,19 @@ class EncoderDataT(object):
     # EncoderDataT
     def __init__(
         self,
-        leftSteps = 0,
-        rightSteps = 0,
+        leftForward = 0,
+        leftBackward = 0,
+        rightForward = 0,
+        rightBackward = 0,
         timestampOffset = 0,
-        padding = 0,
+        flags = 0,
     ):
-        self.leftSteps = leftSteps  # type: int
-        self.rightSteps = rightSteps  # type: int
+        self.leftForward = leftForward  # type: int
+        self.leftBackward = leftBackward  # type: int
+        self.rightForward = rightForward  # type: int
+        self.rightBackward = rightBackward  # type: int
         self.timestampOffset = timestampOffset  # type: int
-        self.padding = padding  # type: int
+        self.flags = flags  # type: int
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -579,14 +589,16 @@ class EncoderDataT(object):
     def _UnPack(self, encoderData):
         if encoderData is None:
             return
-        self.leftSteps = encoderData.LeftSteps()
-        self.rightSteps = encoderData.RightSteps()
+        self.leftForward = encoderData.LeftForward()
+        self.leftBackward = encoderData.LeftBackward()
+        self.rightForward = encoderData.RightForward()
+        self.rightBackward = encoderData.RightBackward()
         self.timestampOffset = encoderData.TimestampOffset()
-        self.padding = encoderData.Padding()
+        self.flags = encoderData.Flags()
 
     # EncoderDataT
     def Pack(self, builder):
-        return CreateEncoderData(builder, self.leftSteps, self.rightSteps, self.timestampOffset, self.padding)
+        return CreateEncoderData(builder, self.leftForward, self.leftBackward, self.rightForward, self.rightBackward, self.timestampOffset, self.flags)
 
 
 class Vector3f(object):
@@ -1153,7 +1165,7 @@ class SensorBatch(object):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(16))
         if o != 0:
             x = self._tab.Vector(o)
-            x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 12
+            x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 20
             obj = EncoderData()
             obj.Init(self._tab.Bytes, x)
             return obj
@@ -1440,11 +1452,11 @@ def SensorBatchAddEncoder(builder, encoder):
     builder.PrependUOffsetTRelativeSlot(6, flatbuffers.number_types.UOffsetTFlags.py_type(encoder), 0)
 
 def SensorBatchStartEncoderVector(builder, numElems):
-    return builder.StartVector(12, numElems, 4)
+    return builder.StartVector(20, numElems, 4)
 
 def SensorBatchCreateEncoderVector(builder, data):
     data = list(data)
-    builder.StartVector(12, len(data), 4)
+    builder.StartVector(20, len(data), 4)
     for item in reversed(data):
         item.Pack(builder)
     return builder.EndVector()

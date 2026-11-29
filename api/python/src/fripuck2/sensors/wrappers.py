@@ -6,6 +6,7 @@ __all__ = [
     "GroundData",
     "ProximityData",
     "TofData",
+    "EncoderData",
     "python_value",
     "python_batch",
 ]
@@ -112,6 +113,9 @@ class ImuData:
         return (f"acc {self.accelerometer} m/s^2 | gyro {self.gyroscope} rad/s | "
                 f"mag {self.magnetometer} uT | {self.temperature:.1f} C | t={self.timestamp_offset} ms")
 
+    def __repr__(self):
+        return str(self)
+
 
 class GroundData:
     """Readable view of one ground-sensor sample (the unpacked ``GroundDataT``)."""
@@ -194,12 +198,86 @@ class TofData:
         return f"{self.distance} mm | t={self.timestamp_offset} ms"
 
 
+class EncoderData:
+    """Readable view of one encoder sample (the unpacked ``EncoderDataT``).
+
+    The robot has no wheel position feedback: these are the steps the firmware
+    commanded the stepper motors to take. ``left_forward``/``left_backward`` (and
+    their right counterparts) are running totals that never decrease, so compare
+    consecutive samples to know how far the robot moved in between.
+
+    - ``left`` / ``right``: signed position in steps (forward - backward)
+    - ``left_total`` / ``right_total``: total steps travelled, ignoring direction
+    """
+
+    __slots__ = ("left_forward", "left_backward", "right_forward", "right_backward", "timestamp_offset")
+
+    def __init__(self, left_forward=0, left_backward=0, right_forward=0, right_backward=0, timestamp_offset=0):
+        self.left_forward = int(left_forward)
+        self.left_backward = int(left_backward)
+        self.right_forward = int(right_forward)
+        self.right_backward = int(right_backward)
+        self.timestamp_offset = int(timestamp_offset)
+
+    @classmethod
+    def _from(cls, data):
+        if isinstance(data, cls):
+            return data
+        return cls(
+            left_forward=data.leftForward,
+            left_backward=data.leftBackward,
+            right_forward=data.rightForward,
+            right_backward=data.rightBackward,
+            timestamp_offset=data.timestampOffset,
+        )
+
+    @property
+    def left(self) -> int:
+        """Signed position of the left wheel in steps."""
+        return self.left_forward - self.left_backward
+
+    @property
+    def right(self) -> int:
+        """Signed position of the right wheel in steps."""
+        return self.right_forward - self.right_backward
+
+    @property
+    def left_total(self) -> int:
+        """Total steps the left wheel travelled, whatever the direction."""
+        return self.left_forward + self.left_backward
+
+    @property
+    def right_total(self) -> int:
+        """Total steps the right wheel travelled, whatever the direction."""
+        return self.right_forward + self.right_backward
+
+    def __repr__(self):
+        return (f"EncoderData(left={self.left}, right={self.right}, "
+                f"left_forward={self.left_forward}, left_backward={self.left_backward}, "
+                f"right_forward={self.right_forward}, right_backward={self.right_backward}, "
+                f"timestamp_offset={self.timestamp_offset})")
+
+    def __str__(self):
+        return (f"left {self.left} steps (fwd {self.left_forward}, bwd {self.left_backward}) | "
+                f"right {self.right} steps (fwd {self.right_forward}, bwd {self.right_backward}) | "
+                f"t={self.timestamp_offset} ms")
+
+    def __iter__(self):
+        """Iterates over the four step counters, in field order (no derived positions)."""
+        return iter((self.left_forward, self.left_backward, self.right_forward, self.right_backward))
+        return iter((self.left_forward, self.left_backward, self.right_forward, self.right_backward))
+
+    def __getitem__(self, index):
+        return (self.left_forward, self.left_backward, self.right_forward, self.right_backward)[index]
+
+
 # The unpacked generated type -> the readable wrapper used in history buffers.
 _WRAPPERS = {
     sensors.ImuDataT: ImuData,
     sensors.GroundDataT: GroundData,
     sensors.ProximityDataT: ProximityData,
     sensors.TofDataT: TofData,
+    sensors.EncoderDataT: EncoderData,
 }
 
 
@@ -236,4 +314,8 @@ def python_batch(batch: sensors.SensorBatch):
     if not batch.TofIsNone():
         out["tof"] = [((base_ts + item.timestampOffset) / 1000, python_value(item))
                       for item in (sensors.TofDataT.InitFromObj(batch.Tof(i)) for i in range(batch.TofLength()))]
+    if not batch.EncoderIsNone():
+        out["encoders"] = [((base_ts + item.timestampOffset) / 1000, python_value(item))
+                           for item in (sensors.EncoderDataT.InitFromObj(batch.Encoder(i))
+                                        for i in range(batch.EncoderLength()))]
     return out

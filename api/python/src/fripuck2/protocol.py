@@ -49,6 +49,8 @@ class ProtocolMixin:
 
     def _intent2command(self, intent):
         """Converts an intent dict directly into a wrapped CommandT object."""
+        # The union tag must be set: the generated CommandT leaves commandType at 0
+        # (Instruction.NONE), and the robot silently ignores such commands.
         cmd = commands.CommandT()
 
         if intent["type"] == "Custom":

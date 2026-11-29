@@ -11,8 +11,8 @@ from .motion import MotionMixin
 from .peripherals import PeripheralMixin
 from .protocol import ProtocolMixin
 from .sensors import (
-    TofHisory, ProxHisory, ImuHistory, GroundHistory, AudioHistory,
-    Vector3, ImuData, GroundData, ProximityData, TofData,
+    TofHisory, ProxHisory, ImuHistory, GroundHistory, EncoderHistory, AudioHistory,
+    Vector3, ImuData, GroundData, ProximityData, TofData, EncoderData,
 )
 from .transport import TransportMixin
 
@@ -103,7 +103,7 @@ class Robot(TransportMixin, ProtocolMixin, MotionMixin, LedMixin, PeripheralMixi
             connection is established and whenever it is lost. Poll this to know
             whether the robot is currently reachable: it is updated in the
             background and by the automatic reconnect logic.
-        ``tof``, ``prox``, ``imu``, ``ground``, ``audio``
+        ``tof``, ``prox``, ``imu``, ``ground``, ``encoders``, ``audio``
             Per-sensor history buffers. Read the latest sample with ``.get()`` or
             the whole window with ``values, timestamps = .get_all()``.
         ``default_accel``, ``default_decel``
@@ -131,4 +131,5 @@ class Robot(TransportMixin, ProtocolMixin, MotionMixin, LedMixin, PeripheralMixi
         self.prox = ProxHisory(size=history_size)
         self.imu = ImuHistory(size=history_size)
         self.ground = GroundHistory(size=history_size)
+        self.encoders = EncoderHistory(size=history_size)
         self.audio = AudioHistory(size=history_size)

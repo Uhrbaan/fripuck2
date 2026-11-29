@@ -87,3 +87,21 @@ class GroundHistory(SensorHistory[sensors.GroundDataT]):
             for i in range(batch.GroundLength()):
                 item = sensors.GroundDataT.InitFromObj(batch.Ground(i))
                 self._add(item, (base_timestamp + item.timestampOffset)/1000)
+
+class EncoderHistory(SensorHistory[sensors.EncoderDataT]):
+    """Steps commanded to the stepper motors, one sample per telemetry packet.
+
+    ``get()`` returns an :class:`~fripuck2.sensors.wrappers.EncoderData`. Its
+    counters are running totals, so to measure a displacement take the
+    difference between the current sample and an earlier one (e.g. the sample
+    saved before a move).
+    """
+
+    def __init__(self, size=100):
+        super().__init__(size=size)
+
+    def _parse(self, base_timestamp, batch: sensors.SensorBatch):
+        if not batch.EncoderIsNone():
+            for i in range(batch.EncoderLength()):
+                item = sensors.EncoderDataT.InitFromObj(batch.Encoder(i))
+                self._add(item, (base_timestamp + item.timestampOffset)/1000)

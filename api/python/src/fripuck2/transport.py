@@ -70,6 +70,7 @@ class TransportMixin:
         self.prox._parse(base_timestamp, batch)
         self.imu._parse(base_timestamp, batch)
         self.ground._parse(base_timestamp, batch)
+        self.encoders._parse(base_timestamp, batch)
         self.audio._parse(base_timestamp, batch)
         pass 
 

@@ -23,6 +23,7 @@ class ModuleMask(object):
     Camera = 4096
     Motors = 8192
     Ground = 16384
+    Encoders = 32768
 
 
 class PlayMode(object):

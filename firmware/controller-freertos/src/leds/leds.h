@@ -1,38 +1,55 @@
+/**
+ * @file leds.h
+ * @brief Driver for the six binary LEDs of the e-puck2 (four ring LEDs, body and front).
+ *
+ * The ring LEDs are red and driven directly by this MCU through GPIO (active low).
+ * The four RGB LEDs at 45/135/225/315 degrees belong to the ESP32 and are not
+ * handled here: colour commands travel to the radio chip and never reach the STM32.
+ *
+ * This module has no lifecycle: the GPIOs are configured by the CubeMX GPIO init and
+ * the LEDs simply keep their state until told otherwise. There is no start/stop and
+ * no telemetry.
+ */
+
 #ifndef LEDS_H
 #define LEDS_H
 
 #include <stdbool.h>
 
+/** Maximum intensity of an RGB LED, in percent (used by the radio chip, not here). */
 #define RGB_MAX_INTENSITY 100  // percentage
 
-// List of the RED LEDs present on the e-puck 2
+/** LEDs controllable from this MCU. */
 typedef enum {
-    LED_1,
-    LED_3,
-    LED_5,
-    LED_7,
-    LED_BODY,
-    LED_FRONT,
-    NUM_LED,
+    LED_1,    /**< Ring LED facing front. */
+    LED_3,    /**< Ring LED facing right. */
+    LED_5,    /**< Ring LED facing back. */
+    LED_7,    /**< Ring LED facing left. */
+    LED_BODY, /**< Body LED under the robot. */
+    LED_FRONT,/**< Front LED (output currently shares the body LED pin, see leds.c). */
+    NUM_LED,  /**< Number of LEDs, not a valid LED. */
 } led_name_t;
 
-/*! \brief Turn on/off the specified LED
+/**
+ * @brief Turns one LED on or off.
  *
- * The e-puck2 has 4 red LEDs placed on front, right, back and left; these LEDs are directly controllable from the main
- * processor (F407). There are also 4 RGB LEDs placed at 45, 135, 225, 315 degrees; these LEDs are connected to the
- * ESP32 and can be controlled thorugh SPI. With this function, you can change the state of the 4 red LEDs, not the RGB
- * LEDs.
- * \param led_number: LED1, LED3, LED5 or LED7 (LED1 is the front led, then continue clockwise)
- * \param value 0 (off), 1 (on) otherwise toggle the state
- * \warning if led_number is other than LED1-LED7, all leds are set to the indicated value.
+ * @param led_number LED to drive (LED_1 .. LED_FRONT). Values outside the enum are ignored.
+ * @param value      `true` turns the LED on, `false` turns it off.
  */
 void set_led(led_name_t led_number, bool value);
 
+/**
+ * @brief Inverts the current state of one LED.
+ * @param led_number LED to toggle. Values outside the enum are ignored.
+ */
 void toggle_led(led_name_t led_number);
 
+/**
+ * @brief Turns every LED off.
+ */
 void clear_leds(void);
 
-// TODO: RGB LEDs are handled by the ESP controller. This means that this controller won't implement them, since user
-// commands are comming from the ESP chip anyway.
+/* The RGB LEDs at 45/135/225/315 degrees are handled by the radio chip, which receives
+ * the user commands directly; the STM32 never drives them. */
 
 #endif

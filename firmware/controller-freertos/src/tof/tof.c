@@ -136,12 +136,6 @@ void tof_stop(void) {
     memset(tof_buffer, 0, sizeof(tof_buffer));
 }
 
-/** Initialize the time of flight sensor on the chip.
- * Initializes the time of flight sensor on the chip, the VL53L0X.
- *
- * @param accuracy The accuracy of the time of flight sensor.
- * @return 0 if everything worked, -1 else.
- */
 int tof_init(I2C_HandleTypeDef* i2c_handle, enum tof_accuracy accuracy) {
     osMutexAcquire(i2c_mutex, osWaitForever);  // lock i2c
 
@@ -226,11 +220,6 @@ cleanup:
     return -1;
 }
 
-/**
- * @param out_distance_mm Returns the distance to the nearest object in mmm.
- * @return 0 if the object was in range (precise measurement), or something else (probably 2) if the object is out of
- * range (value cannot be trusted).
- */
 int tof_get_last_distance(uint16_t* out_distance_mm) {
     VL53L0X_RangingMeasurementData_t measure;
     int err = HAL_OK;

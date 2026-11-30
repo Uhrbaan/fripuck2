@@ -82,13 +82,14 @@ static int ambient_view_ref = LUA_NOREF;
 static int l_grounddata_index(lua_State* L) {
     GroundData* d = (GroundData*)luaL_checkudata(L, 1, "GroundData");
 
-    // If direct acces, return the corresponding delta
+    // Direct access returns the delta. The delta struct holds the three ground
+    // values followed by the two cliff values, so indices 1..5 map to all five.
     if (lua_type(L, 2) == LUA_TNUMBER) {
         int i = lua_tointeger(L, 2);
-        if (i < 1 || i > 3) return luaL_error(L, "index %d out of range [1,3]", i);
+        if (i < 1 || i > 5) return luaL_error(L, "ground index %d out of range [1,5]", i);
 
-        uint16_t* ground_arr = &d->delta.g0;
-        lua_pushinteger(L, ground_arr[i - 1]);
+        const uint16_t* values = &d->delta.g0;
+        lua_pushinteger(L, values[i - 1]);
         return 1;
     }
 
@@ -106,7 +107,16 @@ static int l_grounddata_index(lua_State* L) {
     return 0;
 }
 
-static const luaL_Reg grounddata_mt[] = {{"__index", l_grounddata_index}, {NULL, NULL}};
+static int l_grounddata_len(lua_State* L) {
+    lua_pushinteger(L, 5);  // 3 ground + 2 cliff sensors
+    return 1;
+}
+
+static const luaL_Reg grounddata_mt[] = {
+    {"__index", l_grounddata_index},
+    {"__len", l_grounddata_len},
+    {NULL, NULL},
+};
 
 static int ground_data_ref = LUA_NOREF;
 

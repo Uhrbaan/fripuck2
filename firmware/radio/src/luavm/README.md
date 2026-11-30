@@ -37,7 +37,7 @@ once per sample) and as a readable value (`robot.x`, always the latest sample).
 
 | Hook | Value as a hook parameter | `robot.` accessor |
 |---|---|---|
-| `telemetry:proximity` | table: `[1..8]` and `.reflected`, `.ambient`, `.delta`, `.timestamp` | `robot.prox` |
+| `telemetry:proximity` | table: `[1..8]` = distance 0..1, plus `.distance`, `.reflected`, `.ambient`, `.timestamp` | `robot.prox` |
 | `telemetry:ground` | table: `[1..3]` ground, `[4..5]` cliff, `.delta`, `.ambient`, `.timestamp` | `robot.ground` |
 | `telemetry:tof` | number, millimetres | `robot.tof` |
 | `telemetry:imu` | table: `.acc`, `.gyro`, `.mag` (`{x, y, z}` and `[1..3]`), `.temperature`, `.timestamp` | `robot.imu` |
@@ -53,7 +53,8 @@ robot.on("telemetry:tof", function(distance)      -- number
 end)
 
 robot.on("telemetry:proximity", function(prox)    -- table
-    if prox[1] > 3000 then print("obstacle ahead") end
+    -- 0.0 = nothing in front, 1.0 = touching
+    if prox[1] > 0.4 then print("obstacle ahead") end
 end)
 
 robot.on("telemetry:imu", function(imu)

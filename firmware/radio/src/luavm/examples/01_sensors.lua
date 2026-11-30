@@ -18,10 +18,11 @@ function init()
     -- Nothing is enabled at boot: ask for what the script uses.
     robot.set_modules({proximity = true, ground = true, tof = true, imu = true, encoders = true})
 
-    -- Proximity: a table indexed 1..8, plus .ambient / .delta / .timestamp
+    -- Proximity: distance 0.0 (far) .. 1.0 (touching), indexed 1..8.
+    -- Raw ADC counts remain available as prox.reflected[i] / prox.ambient[i].
     robot.on("telemetry:proximity", function(prox)
         bump("prox")
-        if prox[1] > 2500 then print(string.format("prox 1 = %d (close)", prox[1])) end
+        if prox[1] > 0.4 then print(string.format("prox 1 = %.2f (close)", prox[1])) end
     end)
 
     -- Ground: 1..3 are the ground sensors, 4..5 the cliff sensors

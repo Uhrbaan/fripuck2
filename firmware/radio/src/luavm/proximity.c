@@ -15,14 +15,16 @@ static const char* TAG = "PROX LTYPE";
  *
  * | Expression | Value |
  * |---|---|
- * | `prox[1]` .. `prox[8]` | reflected (IR on) ADC value of sensor 1..8 |
- * | `prox.reflected[1..8]` | same as the index accessor |
- * | `prox.ambient[1..8]` | ambient (IR off) ADC value of sensor 1..8 |
- * | `prox.delta[1..8]` | `ambient - reflected`, grows as an obstacle gets closer |
+ * | `prox[1]` .. `prox[8]` | distance 0.0 (nothing) .. 1.0 (touching) of sensor 1..8 |
+ * | `prox.distance[1..8]` | same as the index accessor |
+ * | `prox.reflected[1..8]` | raw reflected (IR on) ADC value, for debugging |
+ * | `prox.ambient[1..8]` | raw ambient (IR off) ADC value, for debugging |
  * | `prox.timestamp` | sample time, in milliseconds since boot (wraps) |
  * | `#prox` | 8 |
  *
- * Sensor 1 is the front-left one, then clockwise.
+ * The 0..1 value is computed on the controller (baseline correction + gamma, see
+ * prox.c), so scripts do not have to deal with raw ADC counts. Sensor 1 is the
+ * front-left one, then clockwise.
  */
 
 typedef FripuckProtocol_Sensors_ProximityData_t ProximityData;
@@ -40,7 +42,7 @@ static void update_proximity_c_state(const ProximityData* new_data) {
 static const ProximityData* get_current_proximity_data(void) { return &double_proximity_buffers[active_buffer]; }
 
 /** Which field of the sample a view exposes. */
-enum prox_field { PROX_FIELD_REFLECTED, PROX_FIELD_AMBIENT, PROX_FIELD_DELTA };
+enum prox_field { PROX_FIELD_DISTANCE, PROX_FIELD_REFLECTED, PROX_FIELD_AMBIENT };
 
 /** A view on one of the three arrays of a proximity sample. */
 typedef struct {
@@ -49,12 +51,9 @@ typedef struct {
 
 static const luaL_Reg proximity_array_mt[];  // forward declaration
 
-static uint16_t prox_value(const ProximityData* d, enum prox_field field, int index) {
+static uint16_t prox_raw(const ProximityData* d, enum prox_field field, int index) {
     const uint16_t* reflected = &d->proximity.a0;
     const uint16_t* ambient = &d->ambient_light.a0;
-
-    int delta = (int)ambient[index] - (int)reflected[index];
-    if (field == PROX_FIELD_DELTA) return (uint16_t)(delta < 0 ? 0 : delta);
     return (field == PROX_FIELD_REFLECTED) ? reflected[index] : ambient[index];
 }
 
@@ -68,7 +67,12 @@ static int l_prox_array_index(lua_State* L) {
     int i = (int)lua_tointeger(L, 2);
     if (i < 1 || i > 8) return luaL_error(L, "proximity index %d out of range [1,8]", i);
 
-    lua_pushinteger(L, prox_value(get_current_proximity_data(), view->field, i - 1));
+    const ProximityData* d = get_current_proximity_data();
+    if (view->field == PROX_FIELD_DISTANCE) {
+        lua_pushnumber(L, (&d->normalized.a0)[i - 1]);
+    } else {
+        lua_pushinteger(L, prox_raw(d, view->field, i - 1));
+    }
     return 1;
 }
 
@@ -86,11 +90,11 @@ static const luaL_Reg proximity_array_mt[] = {
 static int l_prox_index(lua_State* L) {
     luaL_checkudata(L, 1, "ProximityData");
 
-    // Sequential access returns the reflected readings, the value users care about.
+    // Sequential access returns the 0..1 distance, the value scripts act on.
     if (lua_type(L, 2) == LUA_TNUMBER) {
         int i = (int)lua_tointeger(L, 2);
         if (i < 1 || i > 8) return luaL_error(L, "proximity index %d out of range [1,8]", i);
-        lua_pushinteger(L, prox_value(get_current_proximity_data(), PROX_FIELD_REFLECTED, i - 1));
+        lua_pushnumber(L, (&get_current_proximity_data()->normalized.a0)[i - 1]);
         return 1;
     }
 
@@ -101,12 +105,12 @@ static int l_prox_index(lua_State* L) {
     }
 
     enum prox_field field;
-    if (strcmp(key, "reflected") == 0) {
+    if (strcmp(key, "distance") == 0 || strcmp(key, "normalized") == 0) {
+        field = PROX_FIELD_DISTANCE;
+    } else if (strcmp(key, "reflected") == 0) {
         field = PROX_FIELD_REFLECTED;
     } else if (strcmp(key, "ambient") == 0) {
         field = PROX_FIELD_AMBIENT;
-    } else if (strcmp(key, "delta") == 0) {
-        field = PROX_FIELD_DELTA;
     } else {
         ESP_LOGW(TAG, "Lua called unknown key: %s", key);
         return 0;

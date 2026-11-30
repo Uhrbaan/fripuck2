@@ -2,6 +2,7 @@
 #include "main.h"
 #include "cmsis_os.h"
 
+#include <math.h>
 #include <string.h>
 #include <stdbool.h>
 
@@ -60,6 +61,68 @@ static const osThreadAttr_t proximity_task_attributes = {
 
 static int pulse_state = 0;
 
+
+/* Normalised proximity, 0.0 (nothing in front) .. 1.0 (touching).
+ *
+ * This is a C port of the algorithm the Python API used to run on the raw values
+ * (fripuck2/sensors/sensors.py): the raw reading drifts with ambient light and
+ * supply voltage, so each sensor keeps a slowly adapting baseline and the output is
+ * the deviation from it, clipped to [0, 1] and gamma-corrected. Doing it here means
+ * the radio and the host both receive one wall-clock-normalised number per sensor
+ * instead of having to reproduce the filter.
+ *
+ * The sample struct still carries the reflected/ambient values: they cost nothing,
+ * they are what you want when debugging a sensor.
+ */
+#define PROX_FULL_SCALE 3500.0f
+#define PROX_DEADBAND 40.0f
+#define PROX_GAMMA 0.5f
+#define PROX_GATE 150.0f
+#define PROX_FALL_RATE 0.05f         // baseline follows the signal down
+#define PROX_RISE_RATE 0.002f        // baseline creeps up when nothing is near
+#define PROX_RISE_RATE_GATED 0.0002f // ... and much slower when something is near
+
+/** Last normalised values (debug: watch these in the debugger). */
+float last_normalized[8];
+
+static bool prox_baseline_valid = false;
+static float prox_baseline[8];
+
+/** @brief Resets the adaptive baseline (module start/stop). */
+static void proximity_normalizer_reset(void) {
+    prox_baseline_valid = false;
+    for (int i = 0; i < 8; i++) prox_baseline[i] = 0.0f;
+}
+
+/**
+ * @brief Converts one raw sample into eight 0..1 values (see the block comment).
+ * @param ambient  Ambient values, index 0..7.
+ * @param reflected Reflected values, index 0..7.
+ * @param out      Normalised output, index 0..7.
+ */
+static void proximity_normalize(const uint16_t ambient[8], const uint16_t reflected[8], float out[8]) {
+    for (int i = 0; i < 8; i++) {
+        // Grows as an object gets closer: the reflected light lowers the voltage.
+        float raw = (float)ambient[i] - (float)reflected[i];
+
+        if (!prox_baseline_valid) {
+            prox_baseline[i] = raw;
+        } else {
+            float err = raw - prox_baseline[i];
+            float rate = (err < 0.0f) ? PROX_FALL_RATE : (err < PROX_GATE ? PROX_RISE_RATE : PROX_RISE_RATE_GATED);
+            prox_baseline[i] += rate * err;
+        }
+
+        float delta = raw - prox_baseline[i];
+        float x = (delta - PROX_DEADBAND) / (PROX_FULL_SCALE - PROX_DEADBAND);
+        if (x < 0.0f) x = 0.0f;
+        if (x > 1.0f) x = 1.0f;
+        // x^0.5 without pulling in powf.
+        out[i] = sqrtf(x);
+    }
+    prox_baseline_valid = true;
+}
+
 /** Buffer filled by DMA with the 16 ADC conversions of one full 8-cycle sequence.
  * Odds/evens do not map directly to one sensor: the sequence reads a pair of
  * sensors per trigger, ambient first then reflected. See the index map in
@@ -81,6 +144,15 @@ void proximity_timer_elapsed_cb(TIM_HandleTypeDef* htim);
 void proximity_timer_channel1_disable_ir_cb(TIM_HandleTypeDef* htim);
 
 void ProximityTask(void* argument) {
+    // Rank of each sensor's reflected and ambient conversion inside adc_buffer.
+    // Ranks are ordered CH12/CH9, CH13/CH8, CH14/CH10, CH15/CH11, each pair read
+    // once with the IR off (ambient) then on (reflected). Same mapping as the
+    // legacy firmware (sensors/proximity.c there).
+    static const struct {
+        uint8_t reflected;
+        uint8_t ambient;
+    } rank_map[8] = {{2, 0}, {6, 4}, {10, 8}, {14, 12}, {3, 1}, {7, 5}, {11, 9}, {15, 13}};
+
     while (1) {
         // Block indefinitely until the ADC DMA interrupt wakes this task
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -89,28 +161,26 @@ void ProximityTask(void* argument) {
         ns(ProximityData_t)* p = &proximity_buffer[write_pointer % MAX_PROXIMITY_SAMPLES];
 
         osMutexAcquire(prox_data_mutex, osWaitForever);
-        /* The ADC sequence reads each pair twice: first with the IR pulse off
-         * (ambient), then with it on (reflected). ADC ranks are ordered as
-         * CH12/CH9, CH13/CH8, CH14/CH10, CH15/CH11, each pair repeated for
-         * ambient then reflected. This is the same mapping as the legacy
-         * firmware (see sensors/proximity.c there). */
-        p->proximity.a0 = adc_buffer[2];   // IR0 reflected
-        p->proximity.a1 = adc_buffer[6];   // IR1 reflected
-        p->proximity.a2 = adc_buffer[10];  // IR2 reflected
-        p->proximity.a3 = adc_buffer[14];  // IR3 reflected
-        p->proximity.a4 = adc_buffer[3];   // IR4 reflected
-        p->proximity.a5 = adc_buffer[7];   // IR5 reflected
-        p->proximity.a6 = adc_buffer[11];  // IR6 reflected
-        p->proximity.a7 = adc_buffer[15];  // IR7 reflected
 
-        p->ambient_light.a0 = adc_buffer[0];
-        p->ambient_light.a1 = adc_buffer[4];
-        p->ambient_light.a2 = adc_buffer[8];
-        p->ambient_light.a3 = adc_buffer[12];
-        p->ambient_light.a4 = adc_buffer[1];
-        p->ambient_light.a5 = adc_buffer[5];
-        p->ambient_light.a6 = adc_buffer[9];
-        p->ambient_light.a7 = adc_buffer[13];
+        uint16_t amb[8];
+        uint16_t ref[8];
+        for (int i = 0; i < 8; i++) {
+            ref[i] = adc_buffer[rank_map[i].reflected];
+            amb[i] = adc_buffer[rank_map[i].ambient];
+        }
+
+        // Raw values: one array per unit of the struct, in sensor order.
+        const uint16_t* reflected = &p->proximity.a0;
+        const uint16_t* ambient = &p->ambient_light.a0;
+        for (int i = 0; i < 8; i++) {
+            ((uint16_t*)reflected)[i] = ref[i];
+            ((uint16_t*)ambient)[i] = amb[i];
+        }
+
+        // Normalised values (0 = far, 1 = touching). See proximity_normalize().
+        proximity_normalize(amb, ref, last_normalized);
+        float* normalized = &p->normalized.a0;
+        for (int i = 0; i < 8; i++) normalized[i] = last_normalized[i];
 
         // Set the time offset of that specific proximity packet
         p->timestamp_offset = (uint16_t)pdTICKS_TO_MS(HAL_GetTick());
@@ -169,6 +239,7 @@ int proximity_start(TIM_HandleTypeDef* tim2_handle, ADC_HandleTypeDef* adc1_hand
     memset(proximity_buffer, 0, sizeof(proximity_buffer));
     read_pointer = 0;
     write_pointer = 0;
+    proximity_normalizer_reset();
 
     if (HAL_TIM_RegisterCallback(timer_handle, HAL_TIM_PERIOD_ELAPSED_CB_ID, proximity_timer_elapsed_cb) != HAL_OK) {
         return HAL_ERROR;

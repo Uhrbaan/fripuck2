@@ -32,13 +32,16 @@ function update(dt)
     step = step + 1
 
     if step == 1 then
-        start_steps = robot.encoders.left
+        -- robot.encoders is valid as soon as the module is enabled; the counters
+        -- start at 0, so this is the reference for the first move.
+        start_steps = robot.encoders and robot.encoders.left or 0
         print("forward")
         robot.move(0.2, 0.1, { synchronous = false })
 
     elseif step == 2 then
         -- Compare with the sample taken before the move: commanded steps.
-        print(string.format("moved %d steps (left wheel)", robot.encoders.left - start_steps))
+        local now_steps = robot.encoders and robot.encoders.left or start_steps
+        print(string.format("moved %d steps (left wheel)", now_steps - start_steps))
         robot.turn(math.pi / 2, 0.1, { synchronous = false })   -- quarter turn left
 
     elseif step == 3 then

@@ -21,28 +21,16 @@ class TofHisory(SensorHistory[float]):
                 seconds = (base_timestamp + item.timestamp_offset)/1000
                 self._add(item.distance, seconds)
 
-FULL_SCALE = 3500.0   # delta (counts) that should map to 1.0; your data saturates near 3800
-DEADBAND = 40.0       # ignore noise and cross-talk below this many counts
-GAMMA = 0.5           # <1 expands the weak far-range signal (sqrt ~ 1/distance)
-
-FALL_RATE = 0.05          # baseline follows the signal down (per sample)
-RISE_RATE = 0.002         # baseline creeps up when the signal is near rest (tau ~5 s at 100 Hz)
-RISE_RATE_GATED = 0.0002  # creep up when an object is near (tau ~50 s)
-GATE = 150.0              # delta above which an object is considered "near"
-
 class ProxHisory(SensorHistory[List[float]]):
+    """Proximity distance per sensor, 0.0 (far) .. 1.0 (touching).
+
+    The controller normalises the raw ADC values on-chip (baseline correction, dead
+    band and gamma, see prox.c) and sends the result in ``ProximityData.normalized``;
+    this class only unpacks it, so the radio and the host see the same numbers.
+    """
+
     def __init__(self, size=100):
         super().__init__(size=size)
-        self._baseline = None  # per-sensor resting value of (ambient - reflected)
-
-    def _update_baseline(self, raw):
-        if self._baseline is None:
-            self._baseline = raw.copy()  # assume nothing is near at start; it corrects itself otherwise
-            return
-        err = raw - self._baseline
-        rate = np.where(err < 0, FALL_RATE,
-                        np.where(err < GATE, RISE_RATE, RISE_RATE_GATED))
-        self._baseline += rate * err
 
     def _parse(self, base_timestamp, batch: sensors.SensorBatch):
         if batch.ProximityIsNone():
@@ -50,23 +38,12 @@ class ProxHisory(SensorHistory[List[float]]):
 
         for i in range(batch.ProximityLength()):
             item = batch.Proximity(i)
-            proximities = sensors.Uint16Array8()
-            ambients = sensors.Uint16Array8()
-            item.Proximity(proximities)
-            item.AmbientLight(ambients)
+            normalized = sensors.Uint16Array8Normalized()
+            item.Normalized(normalized)
 
-            prox = np.array([getattr(proximities, f"A{k}")() for k in range(8)], dtype=np.float32)
-            amb = np.array([getattr(ambients, f"A{k}")() for k in range(8)], dtype=np.float32)
+            out = [getattr(normalized, f"A{k}")() for k in range(8)]
+            self._add(out, (base_timestamp + item.TimestampOffset()) / 1000)
 
-            raw = amb - prox  # grows as an object gets closer
-            self._update_baseline(raw)
-
-            delta = raw - self._baseline
-            x = np.clip((delta - DEADBAND) / (FULL_SCALE - DEADBAND), 0.0, 1.0)
-            out = x ** GAMMA
-
-            self._add(out.tolist(),
-                      (base_timestamp + item.TimestampOffset()) / 1000)
 
 class ImuHistory(SensorHistory[sensors.ImuDataT]):
     def __init__(self, size=100):

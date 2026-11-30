@@ -113,12 +113,111 @@ class Uint16Array8T(object):
         return CreateUint16Array8(builder, self.a0, self.a1, self.a2, self.a3, self.a4, self.a5, self.a6, self.a7)
 
 
+class Uint16Array8Normalized(object):
+    __slots__ = ['_tab']
+
+    @classmethod
+    def SizeOf(cls):
+        return 32
+
+    # Uint16Array8Normalized
+    def Init(self, buf, pos):
+        self._tab = flatbuffers.table.Table(buf, pos)
+
+    # Uint16Array8Normalized
+    def A0(self): return self._tab.Get(flatbuffers.number_types.Float32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(0))
+    # Uint16Array8Normalized
+    def A1(self): return self._tab.Get(flatbuffers.number_types.Float32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(4))
+    # Uint16Array8Normalized
+    def A2(self): return self._tab.Get(flatbuffers.number_types.Float32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(8))
+    # Uint16Array8Normalized
+    def A3(self): return self._tab.Get(flatbuffers.number_types.Float32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(12))
+    # Uint16Array8Normalized
+    def A4(self): return self._tab.Get(flatbuffers.number_types.Float32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(16))
+    # Uint16Array8Normalized
+    def A5(self): return self._tab.Get(flatbuffers.number_types.Float32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(20))
+    # Uint16Array8Normalized
+    def A6(self): return self._tab.Get(flatbuffers.number_types.Float32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(24))
+    # Uint16Array8Normalized
+    def A7(self): return self._tab.Get(flatbuffers.number_types.Float32Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(28))
+
+def CreateUint16Array8Normalized(builder, a0, a1, a2, a3, a4, a5, a6, a7):
+    builder.Prep(4, 32)
+    builder.PrependFloat32(a7)
+    builder.PrependFloat32(a6)
+    builder.PrependFloat32(a5)
+    builder.PrependFloat32(a4)
+    builder.PrependFloat32(a3)
+    builder.PrependFloat32(a2)
+    builder.PrependFloat32(a1)
+    builder.PrependFloat32(a0)
+    return builder.Offset()
+
+
+class Uint16Array8NormalizedT(object):
+
+    # Uint16Array8NormalizedT
+    def __init__(
+        self,
+        a0 = 0.0,
+        a1 = 0.0,
+        a2 = 0.0,
+        a3 = 0.0,
+        a4 = 0.0,
+        a5 = 0.0,
+        a6 = 0.0,
+        a7 = 0.0,
+    ):
+        self.a0 = a0  # type: float
+        self.a1 = a1  # type: float
+        self.a2 = a2  # type: float
+        self.a3 = a3  # type: float
+        self.a4 = a4  # type: float
+        self.a5 = a5  # type: float
+        self.a6 = a6  # type: float
+        self.a7 = a7  # type: float
+
+    @classmethod
+    def InitFromBuf(cls, buf, pos):
+        uint16Array8Normalized = Uint16Array8Normalized()
+        uint16Array8Normalized.Init(buf, pos)
+        return cls.InitFromObj(uint16Array8Normalized)
+
+    @classmethod
+    def InitFromPackedBuf(cls, buf, pos=0):
+        n = flatbuffers.encode.Get(flatbuffers.packer.uoffset, buf, pos)
+        return cls.InitFromBuf(buf, pos+n)
+
+    @classmethod
+    def InitFromObj(cls, uint16Array8Normalized):
+        x = Uint16Array8NormalizedT()
+        x._UnPack(uint16Array8Normalized)
+        return x
+
+    # Uint16Array8NormalizedT
+    def _UnPack(self, uint16Array8Normalized):
+        if uint16Array8Normalized is None:
+            return
+        self.a0 = uint16Array8Normalized.A0()
+        self.a1 = uint16Array8Normalized.A1()
+        self.a2 = uint16Array8Normalized.A2()
+        self.a3 = uint16Array8Normalized.A3()
+        self.a4 = uint16Array8Normalized.A4()
+        self.a5 = uint16Array8Normalized.A5()
+        self.a6 = uint16Array8Normalized.A6()
+        self.a7 = uint16Array8Normalized.A7()
+
+    # Uint16Array8NormalizedT
+    def Pack(self, builder):
+        return CreateUint16Array8Normalized(builder, self.a0, self.a1, self.a2, self.a3, self.a4, self.a5, self.a6, self.a7)
+
+
 class ProximityData(object):
     __slots__ = ['_tab']
 
     @classmethod
     def SizeOf(cls):
-        return 36
+        return 68
 
     # ProximityData
     def Init(self, buf, pos):
@@ -135,14 +234,28 @@ class ProximityData(object):
         return obj
 
     # ProximityData
-    def TimestampOffset(self): return self._tab.Get(flatbuffers.number_types.Uint16Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(32))
-    # ProximityData
-    def Padding(self): return self._tab.Get(flatbuffers.number_types.Uint16Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(34))
+    def Normalized(self, obj):
+        obj.Init(self._tab.Bytes, self._tab.Pos + 32)
+        return obj
 
-def CreateProximityData(builder, proximity_a0, proximity_a1, proximity_a2, proximity_a3, proximity_a4, proximity_a5, proximity_a6, proximity_a7, ambientLight_a0, ambientLight_a1, ambientLight_a2, ambientLight_a3, ambientLight_a4, ambientLight_a5, ambientLight_a6, ambientLight_a7, timestampOffset, padding):
-    builder.Prep(2, 36)
+    # ProximityData
+    def TimestampOffset(self): return self._tab.Get(flatbuffers.number_types.Uint16Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(64))
+    # ProximityData
+    def Padding(self): return self._tab.Get(flatbuffers.number_types.Uint16Flags, self._tab.Pos + flatbuffers.number_types.UOffsetTFlags.py_type(66))
+
+def CreateProximityData(builder, proximity_a0, proximity_a1, proximity_a2, proximity_a3, proximity_a4, proximity_a5, proximity_a6, proximity_a7, ambientLight_a0, ambientLight_a1, ambientLight_a2, ambientLight_a3, ambientLight_a4, ambientLight_a5, ambientLight_a6, ambientLight_a7, normalized_a0, normalized_a1, normalized_a2, normalized_a3, normalized_a4, normalized_a5, normalized_a6, normalized_a7, timestampOffset, padding):
+    builder.Prep(4, 68)
     builder.PrependUint16(padding)
     builder.PrependUint16(timestampOffset)
+    builder.Prep(4, 32)
+    builder.PrependFloat32(normalized_a7)
+    builder.PrependFloat32(normalized_a6)
+    builder.PrependFloat32(normalized_a5)
+    builder.PrependFloat32(normalized_a4)
+    builder.PrependFloat32(normalized_a3)
+    builder.PrependFloat32(normalized_a2)
+    builder.PrependFloat32(normalized_a1)
+    builder.PrependFloat32(normalized_a0)
     builder.Prep(2, 16)
     builder.PrependUint16(ambientLight_a7)
     builder.PrependUint16(ambientLight_a6)
@@ -175,11 +288,13 @@ class ProximityDataT(object):
         self,
         proximity = None,
         ambientLight = None,
+        normalized = None,
         timestampOffset = 0,
         padding = 0,
     ):
         self.proximity = proximity  # type: Optional[Uint16Array8T]
         self.ambientLight = ambientLight  # type: Optional[Uint16Array8T]
+        self.normalized = normalized  # type: Optional[Uint16Array8NormalizedT]
         self.timestampOffset = timestampOffset  # type: int
         self.padding = padding  # type: int
 
@@ -208,12 +323,14 @@ class ProximityDataT(object):
             self.proximity = Uint16Array8T.InitFromObj(proximityData.Proximity(Uint16Array8()))
         if proximityData.AmbientLight(Uint16Array8()) is not None:
             self.ambientLight = Uint16Array8T.InitFromObj(proximityData.AmbientLight(Uint16Array8()))
+        if proximityData.Normalized(Uint16Array8Normalized()) is not None:
+            self.normalized = Uint16Array8NormalizedT.InitFromObj(proximityData.Normalized(Uint16Array8Normalized()))
         self.timestampOffset = proximityData.TimestampOffset()
         self.padding = proximityData.Padding()
 
     # ProximityDataT
     def Pack(self, builder):
-        return CreateProximityData(builder, self.proximity.a0, self.proximity.a1, self.proximity.a2, self.proximity.a3, self.proximity.a4, self.proximity.a5, self.proximity.a6, self.proximity.a7, self.ambientLight.a0, self.ambientLight.a1, self.ambientLight.a2, self.ambientLight.a3, self.ambientLight.a4, self.ambientLight.a5, self.ambientLight.a6, self.ambientLight.a7, self.timestampOffset, self.padding)
+        return CreateProximityData(builder, self.proximity.a0, self.proximity.a1, self.proximity.a2, self.proximity.a3, self.proximity.a4, self.proximity.a5, self.proximity.a6, self.proximity.a7, self.ambientLight.a0, self.ambientLight.a1, self.ambientLight.a2, self.ambientLight.a3, self.ambientLight.a4, self.ambientLight.a5, self.ambientLight.a6, self.ambientLight.a7, self.normalized.a0, self.normalized.a1, self.normalized.a2, self.normalized.a3, self.normalized.a4, self.normalized.a5, self.normalized.a6, self.normalized.a7, self.timestampOffset, self.padding)
 
 
 class GroundArray(object):
@@ -1073,7 +1190,7 @@ class SensorBatch(object):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             x = self._tab.Vector(o)
-            x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 36
+            x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 68
             obj = ProximityData()
             obj.Init(self._tab.Bytes, x)
             return obj
@@ -1400,11 +1517,11 @@ def SensorBatchAddProximity(builder, proximity):
     builder.PrependUOffsetTRelativeSlot(2, flatbuffers.number_types.UOffsetTFlags.py_type(proximity), 0)
 
 def SensorBatchStartProximityVector(builder, numElems):
-    return builder.StartVector(36, numElems, 2)
+    return builder.StartVector(68, numElems, 4)
 
 def SensorBatchCreateProximityVector(builder, data):
     data = list(data)
-    builder.StartVector(36, len(data), 2)
+    builder.StartVector(68, len(data), 4)
     for item in reversed(data):
         item.Pack(builder)
     return builder.EndVector()

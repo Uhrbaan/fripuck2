@@ -38,6 +38,21 @@ static const EncoderData* get_current_encoder_data(void) { return &double_encode
 
 static int l_encoder_index(lua_State* L) {
     const EncoderData* d = (const EncoderData*)luaL_checkudata(L, 1, "EncoderData");
+
+    // Indexed access mirrors the named one: encoders[1] = left, encoders[2] = right.
+    if (lua_type(L, 2) == LUA_TNUMBER) {
+        int i = (int)lua_tointeger(L, 2);
+        if (i == 1) {
+            lua_pushinteger(L, (lua_Integer)d->left_forward - (lua_Integer)d->left_backward);
+            return 1;
+        }
+        if (i == 2) {
+            lua_pushinteger(L, (lua_Integer)d->right_forward - (lua_Integer)d->right_backward);
+            return 1;
+        }
+        return luaL_error(L, "encoders index %d out of range [1,2]", i);
+    }
+
     const char* key = luaL_checkstring(L, 2);
 
     // Signed wheel positions, computed from the per-direction counters.
@@ -100,6 +115,14 @@ void encoder_type_init(lua_State* L) {
 
 // Push the persistent EncoderData userdata from the registry.
 int push_encoder_data(lua_State* L) {
+    // Must always push exactly one value: l_robot_index returns this count, so
+    // pushing nothing (an unset ref is LUA_NOREF == -2) makes Lua read whatever
+    // sits below the stack top and turns robot.encoders into nil.
+    if (encoder_data_ref == LUA_NOREF || encoder_data_ref == LUA_REFNIL) {
+        ESP_LOGW(TAG, "robot.encoders requested before encoder_type_init()");
+        lua_pushnil(L);
+        return 1;
+    }
     lua_rawgeti(L, LUA_REGISTRYINDEX, encoder_data_ref);
     return 1;
 }

@@ -51,44 +51,84 @@ static inline int FripuckProtocol_Sensors_Uint16Array8_verify_as_root_with_ident
     return flatcc_verify_struct_as_root_with_size(buf, bufsiz, fid, 16, 2);
 }
 
+static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_root(const void *buf, size_t bufsiz)
+{
+    return flatcc_verify_struct_as_root(buf, bufsiz, FripuckProtocol_Sensors_Uint16Array8Normalized_identifier, 32, 4);
+}
+
+static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_root_with_size(const void *buf, size_t bufsiz)
+{
+    return flatcc_verify_struct_as_root_with_size(buf, bufsiz, FripuckProtocol_Sensors_Uint16Array8Normalized_identifier, 32, 4);
+}
+
+static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_typed_root(const void *buf, size_t bufsiz)
+{
+    return flatcc_verify_struct_as_typed_root(buf, bufsiz, FripuckProtocol_Sensors_Uint16Array8Normalized_type_hash, 32, 4);
+}
+
+static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_typed_root_with_size(const void *buf, size_t bufsiz)
+{
+    return flatcc_verify_struct_as_typed_root_with_size(buf, bufsiz, FripuckProtocol_Sensors_Uint16Array8Normalized_type_hash, 32, 4);
+}
+
+static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_root_with_type_hash(const void *buf, size_t bufsiz, flatbuffers_thash_t thash)
+{
+    return flatcc_verify_struct_as_typed_root(buf, bufsiz, thash, 32, 4);
+}
+
+static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_root_with_type_hash_and_size(const void *buf, size_t bufsiz, flatbuffers_thash_t thash)
+{
+    return flatcc_verify_struct_as_typed_root_with_size(buf, bufsiz, thash, 32, 4);
+}
+
+static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_root_with_identifier(const void *buf, size_t bufsiz, const char *fid)
+{
+    return flatcc_verify_struct_as_root(buf, bufsiz, fid, 32, 4);
+}
+
+static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_root_with_identifier_and_size(const void *buf, size_t bufsiz, const char *fid)
+{
+    return flatcc_verify_struct_as_root_with_size(buf, bufsiz, fid, 32, 4);
+}
+
 static inline int FripuckProtocol_Sensors_ProximityData_verify_as_root(const void *buf, size_t bufsiz)
 {
-    return flatcc_verify_struct_as_root(buf, bufsiz, FripuckProtocol_Sensors_ProximityData_identifier, 36, 2);
+    return flatcc_verify_struct_as_root(buf, bufsiz, FripuckProtocol_Sensors_ProximityData_identifier, 68, 4);
 }
 
 static inline int FripuckProtocol_Sensors_ProximityData_verify_as_root_with_size(const void *buf, size_t bufsiz)
 {
-    return flatcc_verify_struct_as_root_with_size(buf, bufsiz, FripuckProtocol_Sensors_ProximityData_identifier, 36, 2);
+    return flatcc_verify_struct_as_root_with_size(buf, bufsiz, FripuckProtocol_Sensors_ProximityData_identifier, 68, 4);
 }
 
 static inline int FripuckProtocol_Sensors_ProximityData_verify_as_typed_root(const void *buf, size_t bufsiz)
 {
-    return flatcc_verify_struct_as_typed_root(buf, bufsiz, FripuckProtocol_Sensors_ProximityData_type_hash, 36, 2);
+    return flatcc_verify_struct_as_typed_root(buf, bufsiz, FripuckProtocol_Sensors_ProximityData_type_hash, 68, 4);
 }
 
 static inline int FripuckProtocol_Sensors_ProximityData_verify_as_typed_root_with_size(const void *buf, size_t bufsiz)
 {
-    return flatcc_verify_struct_as_typed_root_with_size(buf, bufsiz, FripuckProtocol_Sensors_ProximityData_type_hash, 36, 2);
+    return flatcc_verify_struct_as_typed_root_with_size(buf, bufsiz, FripuckProtocol_Sensors_ProximityData_type_hash, 68, 4);
 }
 
 static inline int FripuckProtocol_Sensors_ProximityData_verify_as_root_with_type_hash(const void *buf, size_t bufsiz, flatbuffers_thash_t thash)
 {
-    return flatcc_verify_struct_as_typed_root(buf, bufsiz, thash, 36, 2);
+    return flatcc_verify_struct_as_typed_root(buf, bufsiz, thash, 68, 4);
 }
 
 static inline int FripuckProtocol_Sensors_ProximityData_verify_as_root_with_type_hash_and_size(const void *buf, size_t bufsiz, flatbuffers_thash_t thash)
 {
-    return flatcc_verify_struct_as_typed_root_with_size(buf, bufsiz, thash, 36, 2);
+    return flatcc_verify_struct_as_typed_root_with_size(buf, bufsiz, thash, 68, 4);
 }
 
 static inline int FripuckProtocol_Sensors_ProximityData_verify_as_root_with_identifier(const void *buf, size_t bufsiz, const char *fid)
 {
-    return flatcc_verify_struct_as_root(buf, bufsiz, fid, 36, 2);
+    return flatcc_verify_struct_as_root(buf, bufsiz, fid, 68, 4);
 }
 
 static inline int FripuckProtocol_Sensors_ProximityData_verify_as_root_with_identifier_and_size(const void *buf, size_t bufsiz, const char *fid)
 {
-    return flatcc_verify_struct_as_root_with_size(buf, bufsiz, fid, 36, 2);
+    return flatcc_verify_struct_as_root_with_size(buf, bufsiz, fid, 68, 4);
 }
 
 static inline int FripuckProtocol_Sensors_GroundArray_verify_as_root(const void *buf, size_t bufsiz)
@@ -496,7 +536,7 @@ static int FripuckProtocol_Sensors_SensorBatch_verify_table(flatcc_table_verifie
     int ret;
     if ((ret = flatcc_verify_field(td, 0, 8, 8) /* base_timestamp */)) return ret;
     if ((ret = flatcc_verify_field(td, 1, 1, 1) /* selector */)) return ret;
-    if ((ret = flatcc_verify_vector_field(td, 2, 0, 36, 2, INT64_C(119304647)) /* proximity */)) return ret;
+    if ((ret = flatcc_verify_vector_field(td, 2, 0, 68, 4, INT64_C(63161283)) /* proximity */)) return ret;
     if ((ret = flatcc_verify_vector_field(td, 3, 0, 22, 2, INT64_C(195225786)) /* ground */)) return ret;
     if ((ret = flatcc_verify_vector_field(td, 4, 0, 4, 2, INT64_C(1073741823)) /* tof */)) return ret;
     if ((ret = flatcc_verify_vector_field(td, 5, 0, 4, 2, INT64_C(1073741823)) /* battery */)) return ret;

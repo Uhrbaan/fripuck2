@@ -39,6 +39,16 @@ static void update_imu_c_state(const ImuData* new_data) {
 
 static const ImuData* get_current_imu_data(void) { return &double_imu_buffers[active_buffer]; }
 
+/** Reads a Vector3f field that may be unaligned inside the flatbuffer struct. */
+static float vector_component(const FripuckProtocol_Sensors_Vector3f_t* v, int axis) {
+    const uint8_t* raw = (const uint8_t*)v;
+    uint32_t bits;
+    memcpy(&bits, raw + 4 * axis, sizeof(bits));  // memcpy: the field can be unaligned
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
 /** Pushes a Vector3f as a Lua table with both named and indexed access. */
 static void push_vector(lua_State* L, const FripuckProtocol_Sensors_Vector3f_t* v) {
     if (v == NULL) {
@@ -46,20 +56,23 @@ static void push_vector(lua_State* L, const FripuckProtocol_Sensors_Vector3f_t* 
         return;
     }
 
-    lua_createtable(L, 3, 3);
+    const float x = vector_component(v, 0);
+    const float y = vector_component(v, 1);
+    const float z = vector_component(v, 2);
 
-    lua_pushnumber(L, v->x);
+    lua_createtable(L, 3, 3);
+    lua_pushnumber(L, x);
     lua_setfield(L, -2, "x");
-    lua_pushnumber(L, v->y);
+    lua_pushnumber(L, y);
     lua_setfield(L, -2, "y");
-    lua_pushnumber(L, v->z);
+    lua_pushnumber(L, z);
     lua_setfield(L, -2, "z");
 
-    lua_pushnumber(L, v->x);
+    lua_pushnumber(L, x);
     lua_rawseti(L, -2, 1);
-    lua_pushnumber(L, v->y);
+    lua_pushnumber(L, y);
     lua_rawseti(L, -2, 2);
-    lua_pushnumber(L, v->z);
+    lua_pushnumber(L, z);
     lua_rawseti(L, -2, 3);
 }
 
@@ -81,7 +94,9 @@ static int l_imu_index(lua_State* L) {
         return 1;
     }
     if (strcmp(key, "temperature") == 0 || strcmp(key, "temp") == 0) {
-        lua_pushnumber(L, d->temperature);
+        float temperature;
+        memcpy(&temperature, &d->temperature, sizeof(temperature));  // possibly unaligned
+        lua_pushnumber(L, temperature);
         return 1;
     }
     if (strcmp(key, "timestamp") == 0) {

@@ -22,6 +22,11 @@ typedef const FripuckProtocol_Sensors_Uint16Array8_t *FripuckProtocol_Sensors_Ui
 typedef FripuckProtocol_Sensors_Uint16Array8_t *FripuckProtocol_Sensors_Uint16Array8_mutable_struct_t;
 typedef const FripuckProtocol_Sensors_Uint16Array8_t *FripuckProtocol_Sensors_Uint16Array8_vec_t;
 typedef FripuckProtocol_Sensors_Uint16Array8_t *FripuckProtocol_Sensors_Uint16Array8_mutable_vec_t;
+typedef struct FripuckProtocol_Sensors_Uint16Array8Normalized FripuckProtocol_Sensors_Uint16Array8Normalized_t;
+typedef const FripuckProtocol_Sensors_Uint16Array8Normalized_t *FripuckProtocol_Sensors_Uint16Array8Normalized_struct_t;
+typedef FripuckProtocol_Sensors_Uint16Array8Normalized_t *FripuckProtocol_Sensors_Uint16Array8Normalized_mutable_struct_t;
+typedef const FripuckProtocol_Sensors_Uint16Array8Normalized_t *FripuckProtocol_Sensors_Uint16Array8Normalized_vec_t;
+typedef FripuckProtocol_Sensors_Uint16Array8Normalized_t *FripuckProtocol_Sensors_Uint16Array8Normalized_mutable_vec_t;
 typedef struct FripuckProtocol_Sensors_ProximityData FripuckProtocol_Sensors_ProximityData_t;
 typedef const FripuckProtocol_Sensors_ProximityData_t *FripuckProtocol_Sensors_ProximityData_struct_t;
 typedef FripuckProtocol_Sensors_ProximityData_t *FripuckProtocol_Sensors_ProximityData_mutable_struct_t;
@@ -93,6 +98,18 @@ typedef flatbuffers_uoffset_t *FripuckProtocol_Sensors_SensorBatch_mutable_vec_t
 #define FripuckProtocol_Sensors_Uint16Array8_type_identifier "\xb2\x90\xe6\x67"
 #ifndef FripuckProtocol_Sensors_Uint16Array8_file_extension
 #define FripuckProtocol_Sensors_Uint16Array8_file_extension "bin"
+#endif
+#ifndef FripuckProtocol_Sensors_Uint16Array8Normalized_file_identifier
+#define FripuckProtocol_Sensors_Uint16Array8Normalized_file_identifier "SENS"
+#endif
+/* deprecated, use FripuckProtocol_Sensors_Uint16Array8Normalized_file_identifier */
+#ifndef FripuckProtocol_Sensors_Uint16Array8Normalized_identifier
+#define FripuckProtocol_Sensors_Uint16Array8Normalized_identifier "SENS"
+#endif
+#define FripuckProtocol_Sensors_Uint16Array8Normalized_type_hash ((flatbuffers_thash_t)0xcb87ee27)
+#define FripuckProtocol_Sensors_Uint16Array8Normalized_type_identifier "\x27\xee\x87\xcb"
+#ifndef FripuckProtocol_Sensors_Uint16Array8Normalized_file_extension
+#define FripuckProtocol_Sensors_Uint16Array8Normalized_file_extension "bin"
 #endif
 #ifndef FripuckProtocol_Sensors_ProximityData_file_identifier
 #define FripuckProtocol_Sensors_ProximityData_file_identifier "SENS"
@@ -302,25 +319,57 @@ __flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_Uint16Array8, a
 __flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_Uint16Array8, a6, flatbuffers_uint16, uint16_t)
 __flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_Uint16Array8, a7, flatbuffers_uint16, uint16_t)
 
+struct FripuckProtocol_Sensors_Uint16Array8Normalized {
+    alignas(4) float a0;
+    alignas(4) float a1;
+    alignas(4) float a2;
+    alignas(4) float a3;
+    alignas(4) float a4;
+    alignas(4) float a5;
+    alignas(4) float a6;
+    alignas(4) float a7;
+};
+static_assert(sizeof(FripuckProtocol_Sensors_Uint16Array8Normalized_t) == 32, "struct size mismatch");
+
+static inline const FripuckProtocol_Sensors_Uint16Array8Normalized_t *FripuckProtocol_Sensors_Uint16Array8Normalized__const_ptr_add(const FripuckProtocol_Sensors_Uint16Array8Normalized_t *p, size_t i) { return p + i; }
+static inline FripuckProtocol_Sensors_Uint16Array8Normalized_t *FripuckProtocol_Sensors_Uint16Array8Normalized__ptr_add(FripuckProtocol_Sensors_Uint16Array8Normalized_t *p, size_t i) { return p + i; }
+static inline FripuckProtocol_Sensors_Uint16Array8Normalized_struct_t FripuckProtocol_Sensors_Uint16Array8Normalized_vec_at(FripuckProtocol_Sensors_Uint16Array8Normalized_vec_t vec, size_t i)
+__flatbuffers_struct_vec_at(vec, i)
+static inline size_t FripuckProtocol_Sensors_Uint16Array8Normalized__size(void) { return 32; }
+static inline size_t FripuckProtocol_Sensors_Uint16Array8Normalized_vec_len(FripuckProtocol_Sensors_Uint16Array8Normalized_vec_t vec)
+__flatbuffers_vec_len(vec)
+__flatbuffers_struct_as_root(FripuckProtocol_Sensors_Uint16Array8Normalized)
+
+__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_Uint16Array8Normalized, a0, flatbuffers_float, float)
+__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_Uint16Array8Normalized, a1, flatbuffers_float, float)
+__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_Uint16Array8Normalized, a2, flatbuffers_float, float)
+__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_Uint16Array8Normalized, a3, flatbuffers_float, float)
+__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_Uint16Array8Normalized, a4, flatbuffers_float, float)
+__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_Uint16Array8Normalized, a5, flatbuffers_float, float)
+__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_Uint16Array8Normalized, a6, flatbuffers_float, float)
+__flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_Uint16Array8Normalized, a7, flatbuffers_float, float)
+
 struct FripuckProtocol_Sensors_ProximityData {
-    alignas(2) FripuckProtocol_Sensors_Uint16Array8_t proximity;
+    alignas(4) FripuckProtocol_Sensors_Uint16Array8_t proximity;
     alignas(2) FripuckProtocol_Sensors_Uint16Array8_t ambient_light;
+    alignas(4) FripuckProtocol_Sensors_Uint16Array8Normalized_t normalized;
     alignas(2) uint16_t timestamp_offset;
     alignas(2) uint16_t padding;
 };
-static_assert(sizeof(FripuckProtocol_Sensors_ProximityData_t) == 36, "struct size mismatch");
+static_assert(sizeof(FripuckProtocol_Sensors_ProximityData_t) == 68, "struct size mismatch");
 
 static inline const FripuckProtocol_Sensors_ProximityData_t *FripuckProtocol_Sensors_ProximityData__const_ptr_add(const FripuckProtocol_Sensors_ProximityData_t *p, size_t i) { return p + i; }
 static inline FripuckProtocol_Sensors_ProximityData_t *FripuckProtocol_Sensors_ProximityData__ptr_add(FripuckProtocol_Sensors_ProximityData_t *p, size_t i) { return p + i; }
 static inline FripuckProtocol_Sensors_ProximityData_struct_t FripuckProtocol_Sensors_ProximityData_vec_at(FripuckProtocol_Sensors_ProximityData_vec_t vec, size_t i)
 __flatbuffers_struct_vec_at(vec, i)
-static inline size_t FripuckProtocol_Sensors_ProximityData__size(void) { return 36; }
+static inline size_t FripuckProtocol_Sensors_ProximityData__size(void) { return 68; }
 static inline size_t FripuckProtocol_Sensors_ProximityData_vec_len(FripuckProtocol_Sensors_ProximityData_vec_t vec)
 __flatbuffers_vec_len(vec)
 __flatbuffers_struct_as_root(FripuckProtocol_Sensors_ProximityData)
 
 __flatbuffers_define_struct_struct_field(FripuckProtocol_Sensors_ProximityData, proximity, FripuckProtocol_Sensors_Uint16Array8_struct_t)
 __flatbuffers_define_struct_struct_field(FripuckProtocol_Sensors_ProximityData, ambient_light, FripuckProtocol_Sensors_Uint16Array8_struct_t)
+__flatbuffers_define_struct_struct_field(FripuckProtocol_Sensors_ProximityData, normalized, FripuckProtocol_Sensors_Uint16Array8Normalized_struct_t)
 __flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_ProximityData, timestamp_offset, flatbuffers_uint16, uint16_t)
 __flatbuffers_define_struct_scalar_field(FripuckProtocol_Sensors_ProximityData, padding, flatbuffers_uint16, uint16_t)
 

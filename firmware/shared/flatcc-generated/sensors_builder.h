@@ -59,65 +59,126 @@ static inline FripuckProtocol_Sensors_Uint16Array8_t *FripuckProtocol_Sensors_Ui
 __flatbuffers_build_struct(flatbuffers_, FripuckProtocol_Sensors_Uint16Array8, 16, 2, FripuckProtocol_Sensors_Uint16Array8_file_identifier, FripuckProtocol_Sensors_Uint16Array8_type_identifier)
 __flatbuffers_define_fixed_array_primitives(flatbuffers_, FripuckProtocol_Sensors_Uint16Array8, FripuckProtocol_Sensors_Uint16Array8_t)
 
+#define __FripuckProtocol_Sensors_Uint16Array8Normalized_formal_args ,\
+  float v0, float v1, float v2, float v3,\
+  float v4, float v5, float v6, float v7
+#define __FripuckProtocol_Sensors_Uint16Array8Normalized_call_args ,\
+  v0, v1, v2, v3,\
+  v4, v5, v6, v7
+static inline FripuckProtocol_Sensors_Uint16Array8Normalized_t *FripuckProtocol_Sensors_Uint16Array8Normalized_assign(FripuckProtocol_Sensors_Uint16Array8Normalized_t *p,
+  float v0, float v1, float v2, float v3,
+  float v4, float v5, float v6, float v7)
+{ p->a0 = v0; p->a1 = v1; p->a2 = v2; p->a3 = v3;
+  p->a4 = v4; p->a5 = v5; p->a6 = v6; p->a7 = v7;
+  return p; }
+static inline FripuckProtocol_Sensors_Uint16Array8Normalized_t *FripuckProtocol_Sensors_Uint16Array8Normalized_copy(FripuckProtocol_Sensors_Uint16Array8Normalized_t *p, const FripuckProtocol_Sensors_Uint16Array8Normalized_t *p2)
+{ p->a0 = p2->a0; p->a1 = p2->a1; p->a2 = p2->a2; p->a3 = p2->a3;
+  p->a4 = p2->a4; p->a5 = p2->a5; p->a6 = p2->a6; p->a7 = p2->a7;
+  return p; }
+static inline FripuckProtocol_Sensors_Uint16Array8Normalized_t *FripuckProtocol_Sensors_Uint16Array8Normalized_assign_to_pe(FripuckProtocol_Sensors_Uint16Array8Normalized_t *p,
+  float v0, float v1, float v2, float v3,
+  float v4, float v5, float v6, float v7)
+{ flatbuffers_float_assign_to_pe(&p->a0, v0); flatbuffers_float_assign_to_pe(&p->a1, v1); flatbuffers_float_assign_to_pe(&p->a2, v2); flatbuffers_float_assign_to_pe(&p->a3, v3);
+  flatbuffers_float_assign_to_pe(&p->a4, v4); flatbuffers_float_assign_to_pe(&p->a5, v5); flatbuffers_float_assign_to_pe(&p->a6, v6); flatbuffers_float_assign_to_pe(&p->a7, v7);
+  return p; }
+static inline FripuckProtocol_Sensors_Uint16Array8Normalized_t *FripuckProtocol_Sensors_Uint16Array8Normalized_copy_to_pe(FripuckProtocol_Sensors_Uint16Array8Normalized_t *p, const FripuckProtocol_Sensors_Uint16Array8Normalized_t *p2)
+{ flatbuffers_float_copy_to_pe(&p->a0, &p2->a0); flatbuffers_float_copy_to_pe(&p->a1, &p2->a1); flatbuffers_float_copy_to_pe(&p->a2, &p2->a2); flatbuffers_float_copy_to_pe(&p->a3, &p2->a3);
+  flatbuffers_float_copy_to_pe(&p->a4, &p2->a4); flatbuffers_float_copy_to_pe(&p->a5, &p2->a5); flatbuffers_float_copy_to_pe(&p->a6, &p2->a6); flatbuffers_float_copy_to_pe(&p->a7, &p2->a7);
+  return p; }
+static inline FripuckProtocol_Sensors_Uint16Array8Normalized_t *FripuckProtocol_Sensors_Uint16Array8Normalized_assign_from_pe(FripuckProtocol_Sensors_Uint16Array8Normalized_t *p,
+  float v0, float v1, float v2, float v3,
+  float v4, float v5, float v6, float v7)
+{ flatbuffers_float_assign_from_pe(&p->a0, v0); flatbuffers_float_assign_from_pe(&p->a1, v1); flatbuffers_float_assign_from_pe(&p->a2, v2); flatbuffers_float_assign_from_pe(&p->a3, v3);
+  flatbuffers_float_assign_from_pe(&p->a4, v4); flatbuffers_float_assign_from_pe(&p->a5, v5); flatbuffers_float_assign_from_pe(&p->a6, v6); flatbuffers_float_assign_from_pe(&p->a7, v7);
+  return p; }
+static inline FripuckProtocol_Sensors_Uint16Array8Normalized_t *FripuckProtocol_Sensors_Uint16Array8Normalized_copy_from_pe(FripuckProtocol_Sensors_Uint16Array8Normalized_t *p, const FripuckProtocol_Sensors_Uint16Array8Normalized_t *p2)
+{ flatbuffers_float_copy_from_pe(&p->a0, &p2->a0); flatbuffers_float_copy_from_pe(&p->a1, &p2->a1); flatbuffers_float_copy_from_pe(&p->a2, &p2->a2); flatbuffers_float_copy_from_pe(&p->a3, &p2->a3);
+  flatbuffers_float_copy_from_pe(&p->a4, &p2->a4); flatbuffers_float_copy_from_pe(&p->a5, &p2->a5); flatbuffers_float_copy_from_pe(&p->a6, &p2->a6); flatbuffers_float_copy_from_pe(&p->a7, &p2->a7);
+  return p; }
+__flatbuffers_build_struct(flatbuffers_, FripuckProtocol_Sensors_Uint16Array8Normalized, 32, 4, FripuckProtocol_Sensors_Uint16Array8Normalized_file_identifier, FripuckProtocol_Sensors_Uint16Array8Normalized_type_identifier)
+__flatbuffers_define_fixed_array_primitives(flatbuffers_, FripuckProtocol_Sensors_Uint16Array8Normalized, FripuckProtocol_Sensors_Uint16Array8Normalized_t)
+
 #define __FripuckProtocol_Sensors_ProximityData_formal_args ,\
   uint16_t v0, uint16_t v1, uint16_t v2, uint16_t v3,\
   uint16_t v4, uint16_t v5, uint16_t v6, uint16_t v7,\
   uint16_t v8, uint16_t v9, uint16_t v10, uint16_t v11,\
-  uint16_t v12, uint16_t v13, uint16_t v14, uint16_t v15, uint16_t v16, uint16_t v17
+  uint16_t v12, uint16_t v13, uint16_t v14, uint16_t v15,\
+  float v16, float v17, float v18, float v19,\
+  float v20, float v21, float v22, float v23, uint16_t v24, uint16_t v25
 #define __FripuckProtocol_Sensors_ProximityData_call_args ,\
   v0, v1, v2, v3,\
   v4, v5, v6, v7,\
   v8, v9, v10, v11,\
-  v12, v13, v14, v15, v16, v17
+  v12, v13, v14, v15,\
+  v16, v17, v18, v19,\
+  v20, v21, v22, v23, v24, v25
 static inline FripuckProtocol_Sensors_ProximityData_t *FripuckProtocol_Sensors_ProximityData_assign(FripuckProtocol_Sensors_ProximityData_t *p,
   uint16_t v0, uint16_t v1, uint16_t v2, uint16_t v3,
   uint16_t v4, uint16_t v5, uint16_t v6, uint16_t v7,
   uint16_t v8, uint16_t v9, uint16_t v10, uint16_t v11,
-  uint16_t v12, uint16_t v13, uint16_t v14, uint16_t v15, uint16_t v16, uint16_t v17)
+  uint16_t v12, uint16_t v13, uint16_t v14, uint16_t v15,
+  float v16, float v17, float v18, float v19,
+  float v20, float v21, float v22, float v23, uint16_t v24, uint16_t v25)
 { FripuckProtocol_Sensors_Uint16Array8_assign(&p->proximity,
   v0, v1, v2, v3,
   v4, v5, v6, v7);
   FripuckProtocol_Sensors_Uint16Array8_assign(&p->ambient_light,
   v8, v9, v10, v11,
   v12, v13, v14, v15);
-  p->timestamp_offset = v16; p->padding = v17;
+  FripuckProtocol_Sensors_Uint16Array8Normalized_assign(&p->normalized,
+  v16, v17, v18, v19,
+  v20, v21, v22, v23);
+  p->timestamp_offset = v24; p->padding = v25;
   return p; }
 static inline FripuckProtocol_Sensors_ProximityData_t *FripuckProtocol_Sensors_ProximityData_copy(FripuckProtocol_Sensors_ProximityData_t *p, const FripuckProtocol_Sensors_ProximityData_t *p2)
-{ FripuckProtocol_Sensors_Uint16Array8_copy(&p->proximity, &p2->proximity); FripuckProtocol_Sensors_Uint16Array8_copy(&p->ambient_light, &p2->ambient_light); p->timestamp_offset = p2->timestamp_offset; p->padding = p2->padding;
+{ FripuckProtocol_Sensors_Uint16Array8_copy(&p->proximity, &p2->proximity); FripuckProtocol_Sensors_Uint16Array8_copy(&p->ambient_light, &p2->ambient_light); FripuckProtocol_Sensors_Uint16Array8Normalized_copy(&p->normalized, &p2->normalized); p->timestamp_offset = p2->timestamp_offset;
+  p->padding = p2->padding;
   return p; }
 static inline FripuckProtocol_Sensors_ProximityData_t *FripuckProtocol_Sensors_ProximityData_assign_to_pe(FripuckProtocol_Sensors_ProximityData_t *p,
   uint16_t v0, uint16_t v1, uint16_t v2, uint16_t v3,
   uint16_t v4, uint16_t v5, uint16_t v6, uint16_t v7,
   uint16_t v8, uint16_t v9, uint16_t v10, uint16_t v11,
-  uint16_t v12, uint16_t v13, uint16_t v14, uint16_t v15, uint16_t v16, uint16_t v17)
+  uint16_t v12, uint16_t v13, uint16_t v14, uint16_t v15,
+  float v16, float v17, float v18, float v19,
+  float v20, float v21, float v22, float v23, uint16_t v24, uint16_t v25)
 { FripuckProtocol_Sensors_Uint16Array8_assign_to_pe(&p->proximity,
   v0, v1, v2, v3,
   v4, v5, v6, v7);
   FripuckProtocol_Sensors_Uint16Array8_assign_to_pe(&p->ambient_light,
   v8, v9, v10, v11,
   v12, v13, v14, v15);
-  flatbuffers_uint16_assign_to_pe(&p->timestamp_offset, v16); flatbuffers_uint16_assign_to_pe(&p->padding, v17);
+  FripuckProtocol_Sensors_Uint16Array8Normalized_assign_to_pe(&p->normalized,
+  v16, v17, v18, v19,
+  v20, v21, v22, v23);
+  flatbuffers_uint16_assign_to_pe(&p->timestamp_offset, v24); flatbuffers_uint16_assign_to_pe(&p->padding, v25);
   return p; }
 static inline FripuckProtocol_Sensors_ProximityData_t *FripuckProtocol_Sensors_ProximityData_copy_to_pe(FripuckProtocol_Sensors_ProximityData_t *p, const FripuckProtocol_Sensors_ProximityData_t *p2)
-{ FripuckProtocol_Sensors_Uint16Array8_copy_to_pe(&p->proximity, &p2->proximity); FripuckProtocol_Sensors_Uint16Array8_copy_to_pe(&p->ambient_light, &p2->ambient_light); flatbuffers_uint16_copy_to_pe(&p->timestamp_offset, &p2->timestamp_offset); flatbuffers_uint16_copy_to_pe(&p->padding, &p2->padding);
+{ FripuckProtocol_Sensors_Uint16Array8_copy_to_pe(&p->proximity, &p2->proximity); FripuckProtocol_Sensors_Uint16Array8_copy_to_pe(&p->ambient_light, &p2->ambient_light); FripuckProtocol_Sensors_Uint16Array8Normalized_copy_to_pe(&p->normalized, &p2->normalized); flatbuffers_uint16_copy_to_pe(&p->timestamp_offset, &p2->timestamp_offset);
+  flatbuffers_uint16_copy_to_pe(&p->padding, &p2->padding);
   return p; }
 static inline FripuckProtocol_Sensors_ProximityData_t *FripuckProtocol_Sensors_ProximityData_assign_from_pe(FripuckProtocol_Sensors_ProximityData_t *p,
   uint16_t v0, uint16_t v1, uint16_t v2, uint16_t v3,
   uint16_t v4, uint16_t v5, uint16_t v6, uint16_t v7,
   uint16_t v8, uint16_t v9, uint16_t v10, uint16_t v11,
-  uint16_t v12, uint16_t v13, uint16_t v14, uint16_t v15, uint16_t v16, uint16_t v17)
+  uint16_t v12, uint16_t v13, uint16_t v14, uint16_t v15,
+  float v16, float v17, float v18, float v19,
+  float v20, float v21, float v22, float v23, uint16_t v24, uint16_t v25)
 { FripuckProtocol_Sensors_Uint16Array8_assign_from_pe(&p->proximity,
   v0, v1, v2, v3,
   v4, v5, v6, v7);
   FripuckProtocol_Sensors_Uint16Array8_assign_from_pe(&p->ambient_light,
   v8, v9, v10, v11,
   v12, v13, v14, v15);
-  flatbuffers_uint16_assign_from_pe(&p->timestamp_offset, v16); flatbuffers_uint16_assign_from_pe(&p->padding, v17);
+  FripuckProtocol_Sensors_Uint16Array8Normalized_assign_from_pe(&p->normalized,
+  v16, v17, v18, v19,
+  v20, v21, v22, v23);
+  flatbuffers_uint16_assign_from_pe(&p->timestamp_offset, v24); flatbuffers_uint16_assign_from_pe(&p->padding, v25);
   return p; }
 static inline FripuckProtocol_Sensors_ProximityData_t *FripuckProtocol_Sensors_ProximityData_copy_from_pe(FripuckProtocol_Sensors_ProximityData_t *p, const FripuckProtocol_Sensors_ProximityData_t *p2)
-{ FripuckProtocol_Sensors_Uint16Array8_copy_from_pe(&p->proximity, &p2->proximity); FripuckProtocol_Sensors_Uint16Array8_copy_from_pe(&p->ambient_light, &p2->ambient_light); flatbuffers_uint16_copy_from_pe(&p->timestamp_offset, &p2->timestamp_offset); flatbuffers_uint16_copy_from_pe(&p->padding, &p2->padding);
+{ FripuckProtocol_Sensors_Uint16Array8_copy_from_pe(&p->proximity, &p2->proximity); FripuckProtocol_Sensors_Uint16Array8_copy_from_pe(&p->ambient_light, &p2->ambient_light); FripuckProtocol_Sensors_Uint16Array8Normalized_copy_from_pe(&p->normalized, &p2->normalized); flatbuffers_uint16_copy_from_pe(&p->timestamp_offset, &p2->timestamp_offset);
+  flatbuffers_uint16_copy_from_pe(&p->padding, &p2->padding);
   return p; }
-__flatbuffers_build_struct(flatbuffers_, FripuckProtocol_Sensors_ProximityData, 36, 2, FripuckProtocol_Sensors_ProximityData_file_identifier, FripuckProtocol_Sensors_ProximityData_type_identifier)
+__flatbuffers_build_struct(flatbuffers_, FripuckProtocol_Sensors_ProximityData, 68, 4, FripuckProtocol_Sensors_ProximityData_file_identifier, FripuckProtocol_Sensors_ProximityData_type_identifier)
 __flatbuffers_define_fixed_array_primitives(flatbuffers_, FripuckProtocol_Sensors_ProximityData, FripuckProtocol_Sensors_ProximityData_t)
 
 #define __FripuckProtocol_Sensors_GroundArray_formal_args ,\

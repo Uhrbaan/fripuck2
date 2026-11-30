@@ -1,4 +1,5 @@
 venv
-testing.py
 __pycache__
 *.wav
+/*.py
+/*.lua

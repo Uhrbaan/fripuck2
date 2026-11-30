@@ -51,7 +51,8 @@ class Robot(TransportMixin, ProtocolMixin, MotionMixin, LedMixin, PeripheralMixi
     ============================  =========================================
     File                          Methods
     ============================  =========================================
-    ``transport.py``              ``connect``
+    ``transport.py``              ``connect``, ``on_console``, ``console``,
+                                  ``wait_console``
     ``protocol.py``               ``batch``, ``custom``
     ``motion.py``                 ``drive``, ``move``, ``turn``, ``arc``,
                                   ``set_wheels``, ``movement_settings``
@@ -130,6 +131,14 @@ class Robot(TransportMixin, ProtocolMixin, MotionMixin, LedMixin, PeripheralMixi
         self.notification_strict = False   # raise RobotNotificationError on errors
         self._notification_queue = []
         self._notification_condition = Condition()
+
+        # Lua VM output (print + runtime errors), redirected over TCP. Lines are
+        # kept as a scrollback and shown locally unless a callback is registered.
+        self._console_condition = Condition()
+        self._console_listeners = []
+        self.console_lines = []
+        self.console_size = 200
+        self.console_verbose = True
 
         # True while the TCP connection to the robot is up. Set to False until
         # the connection is established and whenever it is lost.

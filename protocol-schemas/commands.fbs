@@ -116,6 +116,20 @@ table Notification {
     slot: int8 = -1;  // selector slot, -1 if unrelated
 }
 
+// Where a line of Lua VM output comes from.
+enum Stream : uint8 {
+    Stdout = 0, // print() in a script or hook
+    Stderr = 1  // runtime error: init.lua:42: attempt to index a nil value
+}
+
+// One line of text written by the Lua VM, sent the way a terminal would send it.
+// Lines are split on the robot side: one ConsoleLine is one complete line of
+// output, and a line longer than the console buffer is cut into several.
+table ConsoleLine {
+    stream: Stream = Stdout;
+    line: string;
+}
+
 union Instruction {
     Custom,
     EnableCommand,
@@ -123,7 +137,8 @@ union Instruction {
     FileTransfer,
     PlaySound,
     SetLeds,
-    Notification
+    Notification,
+    ConsoleLine
 }
 
 // Needed since flatbuffers doesn't support vectors of unions.

@@ -10,6 +10,8 @@ import selectors
 import socket
 from collections.abc import Callable
 
+from .framing import extract_frames
+
 
 class ConnectionLoops:
     """See module docstring."""
@@ -52,6 +54,7 @@ class ConnectionLoops:
             # Register the socket to the selector wo we can watch it for read events with the other sockets.
             self.selector.register(sock, selectors.EVENT_READ, data=(ipv4addr, callback))
             self.registry[ipv4addr] = (sock, callback, on_connect)
+            self.tcp_buffers[ipv4addr] = bytearray()
 
         if callable(on_connect):
             on_connect(True)
@@ -89,10 +92,18 @@ class ConnectionLoops:
 
                 try:
                     data = sock.recv(4096)
-                    if data:
-                        callback(data)
-                    else:
+                    if not data:
                         raise Exception("Data is empty.")
+
+                    # TCP is a stream: a recv() can hold half a frame or several
+                    # frames. Buffer the bytes and hand out complete ones only.
+                    buffer = self.tcp_buffers.setdefault(ip, bytearray())
+                    buffer.extend(data)
+                    frames, error = extract_frames(buffer)
+                    if error:
+                        print(f"TCP framing error from {ip}: {error}")
+                    for payload in frames:
+                        callback(payload)
                 except Exception as e:
                     print(f"Error while receiving data: {e}")
                     self._unregister(ip, sock)

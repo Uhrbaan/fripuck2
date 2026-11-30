@@ -38,7 +38,7 @@ class ProxHisory(SensorHistory[List[float]]):
 
         for i in range(batch.ProximityLength()):
             item = batch.Proximity(i)
-            normalized = sensors.Uint16Array8Normalized()
+            normalized = sensors.FloatArray8Normalized()
             item.Normalized(normalized)
 
             out = [getattr(normalized, f"A{k}")() for k in range(8)]

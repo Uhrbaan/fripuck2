@@ -11,9 +11,12 @@
 #define TCP_CLIENT_CONNECTED_BIT (1 << 0)
 
 /** One packet waiting to be sent to the connected host over TCP. */
+/** Largest payload the host accepts in one TCP frame (mirrors MAX_PAYLOAD). */
+#define TCP_MAX_PAYLOAD 16384
+
 typedef struct {
-    size_t size;         /**< Payload length in bytes. */
-    uint8_t buffer[512]; /**< Payload, prefixed with its size on the wire. */
+    size_t size;              /**< Payload length in bytes (without the header). */
+    uint8_t buffer[512];      /**< Payload only. Fits a ConsoleLine (180 chars) and a Notification. */
 } request_queue_item;
 
 /** Queue of packets to send to the host; filled by any task, drained by the TCP transmitter. */

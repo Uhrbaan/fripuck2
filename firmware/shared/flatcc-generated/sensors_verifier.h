@@ -51,42 +51,42 @@ static inline int FripuckProtocol_Sensors_Uint16Array8_verify_as_root_with_ident
     return flatcc_verify_struct_as_root_with_size(buf, bufsiz, fid, 16, 2);
 }
 
-static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_root(const void *buf, size_t bufsiz)
+static inline int FripuckProtocol_Sensors_FloatArray8Normalized_verify_as_root(const void *buf, size_t bufsiz)
 {
-    return flatcc_verify_struct_as_root(buf, bufsiz, FripuckProtocol_Sensors_Uint16Array8Normalized_identifier, 32, 4);
+    return flatcc_verify_struct_as_root(buf, bufsiz, FripuckProtocol_Sensors_FloatArray8Normalized_identifier, 32, 4);
 }
 
-static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_root_with_size(const void *buf, size_t bufsiz)
+static inline int FripuckProtocol_Sensors_FloatArray8Normalized_verify_as_root_with_size(const void *buf, size_t bufsiz)
 {
-    return flatcc_verify_struct_as_root_with_size(buf, bufsiz, FripuckProtocol_Sensors_Uint16Array8Normalized_identifier, 32, 4);
+    return flatcc_verify_struct_as_root_with_size(buf, bufsiz, FripuckProtocol_Sensors_FloatArray8Normalized_identifier, 32, 4);
 }
 
-static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_typed_root(const void *buf, size_t bufsiz)
+static inline int FripuckProtocol_Sensors_FloatArray8Normalized_verify_as_typed_root(const void *buf, size_t bufsiz)
 {
-    return flatcc_verify_struct_as_typed_root(buf, bufsiz, FripuckProtocol_Sensors_Uint16Array8Normalized_type_hash, 32, 4);
+    return flatcc_verify_struct_as_typed_root(buf, bufsiz, FripuckProtocol_Sensors_FloatArray8Normalized_type_hash, 32, 4);
 }
 
-static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_typed_root_with_size(const void *buf, size_t bufsiz)
+static inline int FripuckProtocol_Sensors_FloatArray8Normalized_verify_as_typed_root_with_size(const void *buf, size_t bufsiz)
 {
-    return flatcc_verify_struct_as_typed_root_with_size(buf, bufsiz, FripuckProtocol_Sensors_Uint16Array8Normalized_type_hash, 32, 4);
+    return flatcc_verify_struct_as_typed_root_with_size(buf, bufsiz, FripuckProtocol_Sensors_FloatArray8Normalized_type_hash, 32, 4);
 }
 
-static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_root_with_type_hash(const void *buf, size_t bufsiz, flatbuffers_thash_t thash)
+static inline int FripuckProtocol_Sensors_FloatArray8Normalized_verify_as_root_with_type_hash(const void *buf, size_t bufsiz, flatbuffers_thash_t thash)
 {
     return flatcc_verify_struct_as_typed_root(buf, bufsiz, thash, 32, 4);
 }
 
-static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_root_with_type_hash_and_size(const void *buf, size_t bufsiz, flatbuffers_thash_t thash)
+static inline int FripuckProtocol_Sensors_FloatArray8Normalized_verify_as_root_with_type_hash_and_size(const void *buf, size_t bufsiz, flatbuffers_thash_t thash)
 {
     return flatcc_verify_struct_as_typed_root_with_size(buf, bufsiz, thash, 32, 4);
 }
 
-static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_root_with_identifier(const void *buf, size_t bufsiz, const char *fid)
+static inline int FripuckProtocol_Sensors_FloatArray8Normalized_verify_as_root_with_identifier(const void *buf, size_t bufsiz, const char *fid)
 {
     return flatcc_verify_struct_as_root(buf, bufsiz, fid, 32, 4);
 }
 
-static inline int FripuckProtocol_Sensors_Uint16Array8Normalized_verify_as_root_with_identifier_and_size(const void *buf, size_t bufsiz, const char *fid)
+static inline int FripuckProtocol_Sensors_FloatArray8Normalized_verify_as_root_with_identifier_and_size(const void *buf, size_t bufsiz, const char *fid)
 {
     return flatcc_verify_struct_as_root_with_size(buf, bufsiz, fid, 32, 4);
 }

@@ -12,7 +12,7 @@ struct Uint16Array8 {
     a7: uint16;
 }
 
-struct Uint16Array8Normalized {
+struct FloatArray8Normalized {
     a0: float;
     a1: float;
     a2: float;
@@ -28,7 +28,7 @@ struct ProximityData {
     ambient_light: Uint16Array8;
     // 0.0 (nothing in front) .. 1.0 (touching), baseline-corrected by the
     // controller. Same scale as the values the Python API used to compute.
-    normalized: Uint16Array8Normalized;
+    normalized: FloatArray8Normalized;
     timestamp_offset: uint16;
     padding: uint16; // 4-byte aligned
 }

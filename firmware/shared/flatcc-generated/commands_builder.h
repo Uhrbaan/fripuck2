@@ -28,6 +28,9 @@ __flatbuffers_build_scalar(flatbuffers_, FripuckProtocol_Commands_LedTarget, Fri
 #define __FripuckProtocol_Commands_ErrorCode_formal_args , FripuckProtocol_Commands_ErrorCode_enum_t v0
 #define __FripuckProtocol_Commands_ErrorCode_call_args , v0
 __flatbuffers_build_scalar(flatbuffers_, FripuckProtocol_Commands_ErrorCode, FripuckProtocol_Commands_ErrorCode_enum_t)
+#define __FripuckProtocol_Commands_Stream_formal_args , FripuckProtocol_Commands_Stream_enum_t v0
+#define __FripuckProtocol_Commands_Stream_call_args , v0
+__flatbuffers_build_scalar(flatbuffers_, FripuckProtocol_Commands_Stream, FripuckProtocol_Commands_Stream_enum_t)
 
 #define __FripuckProtocol_Commands_RgbColor_formal_args , uint8_t v0, uint8_t v1, uint8_t v2
 #define __FripuckProtocol_Commands_RgbColor_call_args , v0, v1, v2
@@ -96,6 +99,11 @@ typedef flatbuffers_ref_t FripuckProtocol_Commands_Notification_ref_t;
 static FripuckProtocol_Commands_Notification_ref_t FripuckProtocol_Commands_Notification_clone(flatbuffers_builder_t *B, FripuckProtocol_Commands_Notification_table_t t);
 __flatbuffers_build_table(flatbuffers_, FripuckProtocol_Commands_Notification, 4)
 
+static const flatbuffers_voffset_t __FripuckProtocol_Commands_ConsoleLine_required[] = { 0 };
+typedef flatbuffers_ref_t FripuckProtocol_Commands_ConsoleLine_ref_t;
+static FripuckProtocol_Commands_ConsoleLine_ref_t FripuckProtocol_Commands_ConsoleLine_clone(flatbuffers_builder_t *B, FripuckProtocol_Commands_ConsoleLine_table_t t);
+__flatbuffers_build_table(flatbuffers_, FripuckProtocol_Commands_ConsoleLine, 2)
+
 static const flatbuffers_voffset_t __FripuckProtocol_Commands_Command_required[] = { 0 };
 typedef flatbuffers_ref_t FripuckProtocol_Commands_Command_ref_t;
 static FripuckProtocol_Commands_Command_ref_t FripuckProtocol_Commands_Command_clone(flatbuffers_builder_t *B, FripuckProtocol_Commands_Command_table_t t);
@@ -150,6 +158,11 @@ __flatbuffers_build_table_prolog(flatbuffers_, FripuckProtocol_Commands_SetLeds,
 static inline FripuckProtocol_Commands_Notification_ref_t FripuckProtocol_Commands_Notification_create(flatbuffers_builder_t *B __FripuckProtocol_Commands_Notification_formal_args);
 __flatbuffers_build_table_prolog(flatbuffers_, FripuckProtocol_Commands_Notification, FripuckProtocol_Commands_Notification_file_identifier, FripuckProtocol_Commands_Notification_type_identifier)
 
+#define __FripuckProtocol_Commands_ConsoleLine_formal_args , FripuckProtocol_Commands_Stream_enum_t v0, flatbuffers_string_ref_t v1
+#define __FripuckProtocol_Commands_ConsoleLine_call_args , v0, v1
+static inline FripuckProtocol_Commands_ConsoleLine_ref_t FripuckProtocol_Commands_ConsoleLine_create(flatbuffers_builder_t *B __FripuckProtocol_Commands_ConsoleLine_formal_args);
+__flatbuffers_build_table_prolog(flatbuffers_, FripuckProtocol_Commands_ConsoleLine, FripuckProtocol_Commands_ConsoleLine_file_identifier, FripuckProtocol_Commands_ConsoleLine_type_identifier)
+
 #define __FripuckProtocol_Commands_Command_formal_args , FripuckProtocol_Commands_Instruction_union_ref_t v1
 #define __FripuckProtocol_Commands_Command_call_args , v1
 static inline FripuckProtocol_Commands_Command_ref_t FripuckProtocol_Commands_Command_create(flatbuffers_builder_t *B __FripuckProtocol_Commands_Command_formal_args);
@@ -176,6 +189,8 @@ static inline FripuckProtocol_Commands_Instruction_union_ref_t FripuckProtocol_C
 { FripuckProtocol_Commands_Instruction_union_ref_t uref; uref.type = FripuckProtocol_Commands_Instruction_SetLeds; uref.value = ref; return uref; }
 static inline FripuckProtocol_Commands_Instruction_union_ref_t FripuckProtocol_Commands_Instruction_as_Notification(FripuckProtocol_Commands_Notification_ref_t ref)
 { FripuckProtocol_Commands_Instruction_union_ref_t uref; uref.type = FripuckProtocol_Commands_Instruction_Notification; uref.value = ref; return uref; }
+static inline FripuckProtocol_Commands_Instruction_union_ref_t FripuckProtocol_Commands_Instruction_as_ConsoleLine(FripuckProtocol_Commands_ConsoleLine_ref_t ref)
+{ FripuckProtocol_Commands_Instruction_union_ref_t uref; uref.type = FripuckProtocol_Commands_Instruction_ConsoleLine; uref.value = ref; return uref; }
 __flatbuffers_build_union_vector(flatbuffers_, FripuckProtocol_Commands_Instruction)
 
 static FripuckProtocol_Commands_Instruction_union_ref_t FripuckProtocol_Commands_Instruction_clone(flatbuffers_builder_t *B, FripuckProtocol_Commands_Instruction_union_t u)
@@ -188,6 +203,7 @@ static FripuckProtocol_Commands_Instruction_union_ref_t FripuckProtocol_Commands
     case 5: return FripuckProtocol_Commands_Instruction_as_PlaySound(FripuckProtocol_Commands_PlaySound_clone(B, (FripuckProtocol_Commands_PlaySound_table_t)u.value));
     case 6: return FripuckProtocol_Commands_Instruction_as_SetLeds(FripuckProtocol_Commands_SetLeds_clone(B, (FripuckProtocol_Commands_SetLeds_table_t)u.value));
     case 7: return FripuckProtocol_Commands_Instruction_as_Notification(FripuckProtocol_Commands_Notification_clone(B, (FripuckProtocol_Commands_Notification_table_t)u.value));
+    case 8: return FripuckProtocol_Commands_Instruction_as_ConsoleLine(FripuckProtocol_Commands_ConsoleLine_clone(B, (FripuckProtocol_Commands_ConsoleLine_table_t)u.value));
     default: return FripuckProtocol_Commands_Instruction_as_NONE();
     }
 }
@@ -417,6 +433,30 @@ static FripuckProtocol_Commands_Notification_ref_t FripuckProtocol_Commands_Noti
     __flatbuffers_memoize_end(B, t, FripuckProtocol_Commands_Notification_end(B));
 }
 
+__flatbuffers_build_scalar_field(0, flatbuffers_, FripuckProtocol_Commands_ConsoleLine_stream, FripuckProtocol_Commands_Stream, FripuckProtocol_Commands_Stream_enum_t, 1, 1, UINT8_C(0), FripuckProtocol_Commands_ConsoleLine)
+__flatbuffers_build_string_field(1, flatbuffers_, FripuckProtocol_Commands_ConsoleLine_line, FripuckProtocol_Commands_ConsoleLine)
+
+static inline FripuckProtocol_Commands_ConsoleLine_ref_t FripuckProtocol_Commands_ConsoleLine_create(flatbuffers_builder_t *B __FripuckProtocol_Commands_ConsoleLine_formal_args)
+{
+    if (FripuckProtocol_Commands_ConsoleLine_start(B)
+        || FripuckProtocol_Commands_ConsoleLine_line_add(B, v1)
+        || FripuckProtocol_Commands_ConsoleLine_stream_add(B, v0)) {
+        return 0;
+    }
+    return FripuckProtocol_Commands_ConsoleLine_end(B);
+}
+
+static FripuckProtocol_Commands_ConsoleLine_ref_t FripuckProtocol_Commands_ConsoleLine_clone(flatbuffers_builder_t *B, FripuckProtocol_Commands_ConsoleLine_table_t t)
+{
+    __flatbuffers_memoize_begin(B, t);
+    if (FripuckProtocol_Commands_ConsoleLine_start(B)
+        || FripuckProtocol_Commands_ConsoleLine_line_pick(B, t)
+        || FripuckProtocol_Commands_ConsoleLine_stream_pick(B, t)) {
+        return 0;
+    }
+    __flatbuffers_memoize_end(B, t, FripuckProtocol_Commands_ConsoleLine_end(B));
+}
+
 __flatbuffers_build_union_field(1, flatbuffers_, FripuckProtocol_Commands_Command_command, FripuckProtocol_Commands_Instruction, FripuckProtocol_Commands_Command)
 __flatbuffers_build_union_table_value_field(flatbuffers_, FripuckProtocol_Commands_Command_command, FripuckProtocol_Commands_Instruction, Custom, FripuckProtocol_Commands_Custom)
 __flatbuffers_build_union_table_value_field(flatbuffers_, FripuckProtocol_Commands_Command_command, FripuckProtocol_Commands_Instruction, EnableCommand, FripuckProtocol_Commands_EnableCommand)
@@ -425,6 +465,7 @@ __flatbuffers_build_union_table_value_field(flatbuffers_, FripuckProtocol_Comman
 __flatbuffers_build_union_table_value_field(flatbuffers_, FripuckProtocol_Commands_Command_command, FripuckProtocol_Commands_Instruction, PlaySound, FripuckProtocol_Commands_PlaySound)
 __flatbuffers_build_union_table_value_field(flatbuffers_, FripuckProtocol_Commands_Command_command, FripuckProtocol_Commands_Instruction, SetLeds, FripuckProtocol_Commands_SetLeds)
 __flatbuffers_build_union_table_value_field(flatbuffers_, FripuckProtocol_Commands_Command_command, FripuckProtocol_Commands_Instruction, Notification, FripuckProtocol_Commands_Notification)
+__flatbuffers_build_union_table_value_field(flatbuffers_, FripuckProtocol_Commands_Command_command, FripuckProtocol_Commands_Instruction, ConsoleLine, FripuckProtocol_Commands_ConsoleLine)
 
 static inline FripuckProtocol_Commands_Command_ref_t FripuckProtocol_Commands_Command_create(flatbuffers_builder_t *B __FripuckProtocol_Commands_Command_formal_args)
 {

@@ -106,28 +106,68 @@ class TransportMixin:
         pass 
 
     def _parse_command_batch(self, data: bytes):
-        """Decodes a batch sent by the robot (currently only Notification packets).
+        """Decodes a batch sent by the robot.
 
-        Runs on the connection thread. Notifications are stored on the robot object
-        so the user can inspect the last one, and printed unless the robot was asked
-        to be quiet about them.
-        """        
+        Runs on the connection thread. Two kinds of commands arrive this way:
+
+        * ``Notification``: the result of a command (file upload, script error);
+          stored on the robot and printed unless asked to be quiet.
+        * ``ConsoleLine``: one line of Lua VM output (``print`` or a runtime error);
+          handed to the registered console callbacks in arrival order.
+
+        Ignoring an unknown command type keeps the host compatible with a robot
+        running a newer firmware than itself.
+        """
         if len(data) < 8:
             return
-        # Size-prefixed buffer: the root table offset starts after the 4-byte size.
         batch = commands.CommandBatch.GetRootAsCommandBatch(data, 0)
 
         for i in range(batch.CommandsLength()):
             command = batch.Commands(i)
-            print(f"Command type: {command.CommandType()}")
-            if command.CommandType() != commands.Instruction.Notification:
-                continue
-            # Command.Command() returns a generic Table; the concrete type must be
-            # built on top of it (the generated object API cannot cast for us).
-            table = command.Command()
-            notification = commands.Notification()
-            notification.Init(table.Bytes, table.Pos)
-            self._handle_notification(commands.NotificationT.InitFromObj(notification))
+            if command.CommandType() == commands.Instruction.Notification:
+                # Command.Command() returns a generic Table; the concrete type must
+                # be built on top of it (the generated object API cannot cast).
+                table = command.Command()
+                notification = commands.Notification()
+                notification.Init(table.Bytes, table.Pos)
+                self._handle_notification(commands.NotificationT.InitFromObj(notification))
+            elif command.CommandType() == commands.Instruction.ConsoleLine:
+                table = command.Command()
+                console_line = commands.ConsoleLine()
+                console_line.Init(table.Bytes, table.Pos)
+                self._handle_console_line(
+                    console_line.Stream(), console_line.Line()
+                )
+
+    def _handle_console_line(self, stream: int, line):
+        """Applies one line of Lua VM output: stores it and calls the console hooks."""
+        if isinstance(line, (bytes, bytearray)):
+            line = line.decode(errors="replace")
+        if line is None:
+            return
+
+        is_error = stream == commands.Stream.Stderr
+
+        with self._console_condition:
+            self.console_lines.append((stream, line))
+            # Errors are the interesting part: when the buffer wraps, keep the last
+            # lines as a terminal scrollback would.
+            if len(self.console_lines) > self.console_size:
+                del self.console_lines[: len(self.console_lines) - self.console_size]
+            self._console_condition.notify_all()
+
+        for callback in list(self._console_listeners):
+            try:
+                callback(stream, line)
+            except Exception as exc:  # a user callback must not kill the receive thread
+                print(f"[robot] console callback failed: {exc}")
+
+        # Default display: exactly what the script would have printed on the laptop.
+        if self.console_verbose and self._console_listeners == []:
+            if is_error:
+                print(f"[lua] {line}")
+            else:
+                print(line)
 
     def _handle_notification(self, notification: "commands.NotificationT"):
         """Applies one Notification packet: stores it and reports it to the user."""
@@ -184,3 +224,96 @@ class TransportMixin:
                 else:
                     remaining = None
                 self._notification_condition.wait(remaining)
+
+    # ------------------------------------------------------------------ console
+
+    def on_console(self, callback=None):
+        """Registers a callback for every line the Lua VM writes.
+
+        The robot redirects its Lua output to the host: ``print(...)`` in a script
+        or hook, and runtime errors (``init.lua:42: attempt to index a nil value``),
+        arrive as lines. With a callback registered you get them live; otherwise
+        they are printed locally, as if the script had run on the laptop.
+
+        The callback is called on the connection thread, once per line,
+        ``callback(stream, line)`` where ``stream`` is
+        :attr:`~fripuck2._generated.commands_generated.Stream.Stdout` or
+        ``Stream.Stderr`` and ``line`` is the text without its trailing newline.
+        It must not block: append to a list or a ``queue.Queue`` and process the
+        data on your own thread.
+
+        Use it as a decorator or as a plain call::
+
+            @robot.on_console
+            def show(stream, line):
+                print("ROBOT:", line)
+
+            robot.on_console(lambda stream, line: log(line))
+
+        Call it without an argument to remove every callback (the default printing
+        then comes back)::
+
+            robot.on_console()
+
+        :return: The callback, so it can be used as a decorator.
+        """
+        if callback is None:
+            self._console_listeners.clear()
+            return None
+        self._console_listeners.append(callback)
+        return callback
+
+    def console(self, last: int = 20):
+        """Returns the last lines written by the Lua VM, oldest first.
+
+        Kept by the robot object as a scrollback, so a script that already ran
+        can be inspected after the fact::
+
+            for line in robot.console():
+                print(line)
+
+        :param last: Maximum number of lines to return (the whole buffer when it
+            is shorter). Pass ``None`` for everything kept.
+        :return: A list of strings, as the terminal would have shown them.
+        """
+        with self._console_condition:
+            lines = list(self.console_lines)
+        if last is not None:
+            lines = lines[-last:]
+        return lines
+
+    def wait_console(self, timeout: float = 5.0, contains=None):
+        """Blocks until a console line arrives (optionally containing some text).
+
+        Useful when a command's effect is only visible through ``print``, or to
+        synchronise with a script's start-up output::
+
+            robot.upload_file(..., slot=1)
+            line = robot.wait_console(2.0, contains="ready")
+
+        :param timeout: Seconds to wait; ``None`` waits forever.
+        :param contains: Only return a line whose text contains this substring;
+            other lines are skipped while waiting.
+        :return: The matching line as a string, or ``None`` on timeout.
+
+        Every line received so far is considered, including the ones that arrived
+        before the call, so a "ready" printed at boot is not missed.
+        """
+        import time as _time
+
+        deadline = None if timeout is None else _time.monotonic() + timeout
+        seen = 0
+        with self._console_condition:
+            while True:
+                lines = self.console_lines[seen:]
+                for _stream, line in lines:
+                    if contains is None or contains in line:
+                        return line
+                seen = len(self.console_lines)
+                if deadline is not None:
+                    remaining = deadline - _time.monotonic()
+                    if remaining <= 0:
+                        return None
+                else:
+                    remaining = None
+                self._console_condition.wait(remaining)

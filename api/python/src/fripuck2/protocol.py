@@ -124,7 +124,7 @@ class ProtocolMixin:
         )
 
         batch_offset = batch_obj.Pack(builder)
-        builder.FinishSizePrefixed(batch_offset, file_identifier=b"CMND")
+        builder.Finish(batch_offset, file_identifier=b"CMND")
         data = bytes(builder.Output())
 
         self._send_tcp(data)

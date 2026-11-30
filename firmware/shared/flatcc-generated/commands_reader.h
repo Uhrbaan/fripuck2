@@ -55,6 +55,10 @@ typedef const struct FripuckProtocol_Commands_Notification_table *FripuckProtoco
 typedef struct FripuckProtocol_Commands_Notification_table *FripuckProtocol_Commands_Notification_mutable_table_t;
 typedef const flatbuffers_uoffset_t *FripuckProtocol_Commands_Notification_vec_t;
 typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_Notification_mutable_vec_t;
+typedef const struct FripuckProtocol_Commands_ConsoleLine_table *FripuckProtocol_Commands_ConsoleLine_table_t;
+typedef struct FripuckProtocol_Commands_ConsoleLine_table *FripuckProtocol_Commands_ConsoleLine_mutable_table_t;
+typedef const flatbuffers_uoffset_t *FripuckProtocol_Commands_ConsoleLine_vec_t;
+typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_ConsoleLine_mutable_vec_t;
 typedef const struct FripuckProtocol_Commands_Command_table *FripuckProtocol_Commands_Command_table_t;
 typedef struct FripuckProtocol_Commands_Command_table *FripuckProtocol_Commands_Command_mutable_table_t;
 typedef const flatbuffers_uoffset_t *FripuckProtocol_Commands_Command_vec_t;
@@ -170,6 +174,18 @@ typedef flatbuffers_uoffset_t *FripuckProtocol_Commands_CommandBatch_mutable_vec
 #define FripuckProtocol_Commands_Notification_type_identifier "\x54\xf0\x57\x10"
 #ifndef FripuckProtocol_Commands_Notification_file_extension
 #define FripuckProtocol_Commands_Notification_file_extension "bin"
+#endif
+#ifndef FripuckProtocol_Commands_ConsoleLine_file_identifier
+#define FripuckProtocol_Commands_ConsoleLine_file_identifier "CMND"
+#endif
+/* deprecated, use FripuckProtocol_Commands_ConsoleLine_file_identifier */
+#ifndef FripuckProtocol_Commands_ConsoleLine_identifier
+#define FripuckProtocol_Commands_ConsoleLine_identifier "CMND"
+#endif
+#define FripuckProtocol_Commands_ConsoleLine_type_hash ((flatbuffers_thash_t)0x50b0802a)
+#define FripuckProtocol_Commands_ConsoleLine_type_identifier "\x2a\x80\xb0\x50"
+#ifndef FripuckProtocol_Commands_ConsoleLine_file_extension
+#define FripuckProtocol_Commands_ConsoleLine_file_extension "bin"
 #endif
 #ifndef FripuckProtocol_Commands_Command_file_identifier
 #define FripuckProtocol_Commands_Command_file_identifier "CMND"
@@ -390,6 +406,29 @@ static inline int FripuckProtocol_Commands_ErrorCode_is_known_value(FripuckProto
     }
 }
 
+typedef uint8_t FripuckProtocol_Commands_Stream_enum_t;
+__flatbuffers_define_integer_type(FripuckProtocol_Commands_Stream, FripuckProtocol_Commands_Stream_enum_t, 8)
+#define FripuckProtocol_Commands_Stream_Stdout ((FripuckProtocol_Commands_Stream_enum_t)UINT8_C(0))
+#define FripuckProtocol_Commands_Stream_Stderr ((FripuckProtocol_Commands_Stream_enum_t)UINT8_C(1))
+
+static inline const char *FripuckProtocol_Commands_Stream_name(FripuckProtocol_Commands_Stream_enum_t value)
+{
+    switch (value) {
+    case FripuckProtocol_Commands_Stream_Stdout: return "Stdout";
+    case FripuckProtocol_Commands_Stream_Stderr: return "Stderr";
+    default: return "";
+    }
+}
+
+static inline int FripuckProtocol_Commands_Stream_is_known_value(FripuckProtocol_Commands_Stream_enum_t value)
+{
+    switch (value) {
+    case FripuckProtocol_Commands_Stream_Stdout: return 1;
+    case FripuckProtocol_Commands_Stream_Stderr: return 1;
+    default: return 0;
+    }
+}
+
 
 struct FripuckProtocol_Commands_RgbColor {
     alignas(1) uint8_t r;
@@ -510,6 +549,17 @@ __flatbuffers_define_scalar_field(0, FripuckProtocol_Commands_Notification, code
 __flatbuffers_define_string_field(1, FripuckProtocol_Commands_Notification, message, 0)
 __flatbuffers_define_string_field(2, FripuckProtocol_Commands_Notification, filename, 0)
 __flatbuffers_define_scalar_field(3, FripuckProtocol_Commands_Notification, slot, flatbuffers_int8, int8_t, INT8_C(-1))
+
+struct FripuckProtocol_Commands_ConsoleLine_table { uint8_t unused__; };
+
+static inline size_t FripuckProtocol_Commands_ConsoleLine_vec_len(FripuckProtocol_Commands_ConsoleLine_vec_t vec)
+__flatbuffers_vec_len(vec)
+static inline FripuckProtocol_Commands_ConsoleLine_table_t FripuckProtocol_Commands_ConsoleLine_vec_at(FripuckProtocol_Commands_ConsoleLine_vec_t vec, size_t i)
+__flatbuffers_offset_vec_at(FripuckProtocol_Commands_ConsoleLine_table_t, vec, i, 0)
+__flatbuffers_table_as_root(FripuckProtocol_Commands_ConsoleLine)
+
+__flatbuffers_define_scalar_field(0, FripuckProtocol_Commands_ConsoleLine, stream, FripuckProtocol_Commands_Stream, FripuckProtocol_Commands_Stream_enum_t, UINT8_C(0))
+__flatbuffers_define_string_field(1, FripuckProtocol_Commands_ConsoleLine, line, 0)
 typedef uint8_t FripuckProtocol_Commands_Instruction_union_type_t;
 __flatbuffers_define_integer_type(FripuckProtocol_Commands_Instruction, FripuckProtocol_Commands_Instruction_union_type_t, 8)
 __flatbuffers_define_union(flatbuffers_, FripuckProtocol_Commands_Instruction)
@@ -521,6 +571,7 @@ __flatbuffers_define_union(flatbuffers_, FripuckProtocol_Commands_Instruction)
 #define FripuckProtocol_Commands_Instruction_PlaySound ((FripuckProtocol_Commands_Instruction_union_type_t)UINT8_C(5))
 #define FripuckProtocol_Commands_Instruction_SetLeds ((FripuckProtocol_Commands_Instruction_union_type_t)UINT8_C(6))
 #define FripuckProtocol_Commands_Instruction_Notification ((FripuckProtocol_Commands_Instruction_union_type_t)UINT8_C(7))
+#define FripuckProtocol_Commands_Instruction_ConsoleLine ((FripuckProtocol_Commands_Instruction_union_type_t)UINT8_C(8))
 
 static inline const char *FripuckProtocol_Commands_Instruction_type_name(FripuckProtocol_Commands_Instruction_union_type_t type)
 {
@@ -533,6 +584,7 @@ static inline const char *FripuckProtocol_Commands_Instruction_type_name(Fripuck
     case FripuckProtocol_Commands_Instruction_PlaySound: return "PlaySound";
     case FripuckProtocol_Commands_Instruction_SetLeds: return "SetLeds";
     case FripuckProtocol_Commands_Instruction_Notification: return "Notification";
+    case FripuckProtocol_Commands_Instruction_ConsoleLine: return "ConsoleLine";
     default: return "";
     }
 }
@@ -548,6 +600,7 @@ static inline int FripuckProtocol_Commands_Instruction_is_known_type(FripuckProt
     case FripuckProtocol_Commands_Instruction_PlaySound: return 1;
     case FripuckProtocol_Commands_Instruction_SetLeds: return 1;
     case FripuckProtocol_Commands_Instruction_Notification: return 1;
+    case FripuckProtocol_Commands_Instruction_ConsoleLine: return 1;
     default: return 0;
     }
 }

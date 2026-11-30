@@ -40,36 +40,36 @@ void tcp_receiver(void* pvParameters) {
     const int socket = (int)(intptr_t)pvParameters;
     static const char TAG[] = "TCP RECEIVER";
 
-    enum { MAX_PAYLOAD = 4096 };
-    alignas(8) static uint8_t buf[4 + MAX_PAYLOAD];
+    // Must match MAX_PAYLOAD in api/python/src/fripuck2/framing.py.
+    // A FileTransfer costs content + ~132 B of FlatBuffer, so this caps a script
+    // around 15 KB. The buffer is static: it lives in .bss, not on the task stack.
+    enum { MAX_PAYLOAD = 16384 };
+    alignas(8) static uint8_t buf[MAX_PAYLOAD];
 
     for (;;) {
-        // 1. Prefix goes INTO buf[0..3]
-        int r = recv_exact(socket, buf, 4);
-        if (r <= 0) {
+        uint32_t size;
+        int r = recv_exact(socket, (uint8_t*)&size, sizeof(size));
+        if (r <= 0) { /* notify manager, as before */
             xTaskNotify(xTCPConnectionManagerHandle, (uint32_t)r << 16, eSetValueWithOverwrite);
             vTaskDelay(portMAX_DELAY);
         }
 
-        uint32_t size;
-        memcpy(&size, buf, sizeof(size));
-
         if (size == 0 || size > MAX_PAYLOAD) {
-            ESP_LOGE(TAG, "Invalid payload size: %lu", (unsigned long)size);
+            // The framing is lost at this point: there is no way to find the next
+            // length field reliably. Drop the connection so the host reconnects with
+            // a clean stream, instead of decoding garbage forever.
+            ESP_LOGE(TAG, "Invalid payload size: %lu (max %d), resetting the link", (unsigned long)size, MAX_PAYLOAD);
             xTaskNotify(xTCPConnectionManagerHandle, 0xFF << 16, eSetValueWithOverwrite);
             vTaskDelay(portMAX_DELAY);
         }
 
-        // 2. Payload goes right after the prefix
-        r = recv_exact(socket, buf + 4, size);
+        r = recv_exact(socket, buf, size);  // payload at buf[0], 8-aligned
         if (r <= 0) {
             xTaskNotify(xTCPConnectionManagerHandle, (uint32_t)r << 16, eSetValueWithOverwrite);
-            vTaskDelay(portMAX_DELAY);  // Wait for the manager to clean up
+            vTaskDelay(portMAX_DELAY);
         }
 
-        ESP_LOGI(TAG, "Received %lu bytes over TCP.", (unsigned long)size);
-
-        command_receive(buf, size + 4);
+        command_receive(buf, size);
     }
 }
 
@@ -83,8 +83,19 @@ void tcp_transmitter(void* pvParameters) {
             continue;
         }
 
-        size_t bytes_to_send = item.size;
-        int bytes_sent = send(socket, item.buffer, bytes_to_send, 0);
+        // Framing: [uint32 length][payload], the same convention as the host -> robot
+        // direction. Sending the bare flatbuffer made the host read the buffer's
+        // root offset as a length and everything after it shifted by 4 bytes.
+        // Static like `item`: the task stack is only 2 KB.
+        static uint8_t frame[4 + sizeof(item.buffer)];
+        frame[0] = (uint8_t)(item.size & 0xFF);
+        frame[1] = (uint8_t)((item.size >> 8) & 0xFF);
+        frame[2] = (uint8_t)((item.size >> 16) & 0xFF);
+        frame[3] = (uint8_t)((item.size >> 24) & 0xFF);
+        memcpy(frame + 4, item.buffer, item.size);
+
+        size_t bytes_to_send = 4 + item.size;
+        int bytes_sent = send(socket, frame, bytes_to_send, 0);
 
         if (bytes_sent <= 0) {
             // Error. Send notification and wait to be deleted.

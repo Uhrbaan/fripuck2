@@ -22,6 +22,7 @@
 #include "file_hash.h"
 #include "rgbleds/rgbleds.h"
 #include "opcodes.h"
+#include "network/tcp.h"
 
 #undef ns
 #define ns(x) FLATBUFFERS_WRAP_NAMESPACE(FripuckProtocol_Commands, x)
@@ -349,20 +350,59 @@ void process_command(FripuckProtocol_Commands_Command_table_t cmd) {
     }
 }
 
+bool tcp_send_command_batch(flatcc_builder_t* builder, const char* what) {
+    if (builder == NULL) return false;
+
+    if (tcp_transmit_queue == NULL) {
+        ESP_LOGW(TAG, "TCP link not initialised, %s dropped", what ? what : "packet");
+        flatcc_builder_reset(builder);
+        return false;
+    }
+
+    if (ns(CommandBatch_end_as_root)(builder) == 0) {
+        ESP_LOGE(TAG, "Could not build the %s (no root)", what ? what : "packet");
+        flatcc_builder_reset(builder);
+        return false;
+    }
+
+    size_t size = 0;
+    void* buffer = flatcc_builder_finalize_buffer(builder, &size);
+    if (buffer == NULL || size == 0 || size > sizeof(((request_queue_item*)0)->buffer)) {
+        ESP_LOGW(TAG, "The %s is too large or empty (%u bytes), dropped", what ? what : "packet", (unsigned)size);
+        flatcc_builder_free(buffer);
+        flatcc_builder_reset(builder);
+        return false;
+    }
+
+    // Queued by value: the builder's output buffer is released right after, and the
+    // transmitter works on its own copy on another task.
+    static request_queue_item item;
+    memcpy(item.buffer, buffer, size);
+    item.size = size;
+    flatcc_builder_free(buffer);
+    flatcc_builder_reset(builder);
+
+    if (xQueueSend(tcp_transmit_queue, &item, pdMS_TO_TICKS(10)) != pdTRUE) {
+        ESP_LOGW(TAG, "TCP transmit queue full, %s dropped", what ? what : "packet");
+        return false;
+    }
+    return true;
+}
+
 void command_receive(const uint8_t* data, uint32_t length) {
-    if (length < 4) return;
+    if (data == NULL || length < 8) return;
 
-    ESP_LOGI("COMMANDS", "id@8 = %02x %02x %02x %02x, fid = %s", data[8], data[9], data[10], data[11],
-             FripuckProtocol_Commands_CommandBatch_identifier);
-
-    int ret = FripuckProtocol_Commands_CommandBatch_verify_as_root(data + 4, length - 4);
+    // The payload is a plain FlatBuffer: root offset first, then the CMND
+    // identifier. (The length came with the TCP framing and is not passed here.)
+    // Both must be read from offset 0 of `data`.
+    int ret = FripuckProtocol_Commands_CommandBatch_verify_as_root(data, length);
     if (ret != 0) {
-        ESP_LOGE("COMMANDS", "Could not verify incoming commands. Error: %s", flatcc_verify_error_string(ret));
+        ESP_LOGE("COMMANDS", "Could not verify incoming commands (%lu bytes). Error: %s", (unsigned long)length,
+                 flatcc_verify_error_string(ret));
         return;
     }
 
-    // account for size offset
-    FripuckProtocol_Commands_CommandBatch_table_t batch = FripuckProtocol_Commands_CommandBatch_as_root(data + 4);
+    FripuckProtocol_Commands_CommandBatch_table_t batch = FripuckProtocol_Commands_CommandBatch_as_root(data);
     if (batch == NULL) {
         ESP_LOGE("COMMANDS", "Failed to read the command batch.");
         return;

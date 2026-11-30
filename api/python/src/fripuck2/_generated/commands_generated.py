@@ -60,6 +60,11 @@ class ErrorCode(object):
     NeedContent = 6
 
 
+class Stream(object):
+    Stdout = 0
+    Stderr = 1
+
+
 class Instruction(object):
     NONE = 0
     Custom = 1
@@ -69,6 +74,7 @@ class Instruction(object):
     PlaySound = 5
     SetLeds = 6
     Notification = 7
+    ConsoleLine = 8
 
 def InstructionCreator(unionType, table):
     from flatbuffers.table import Table
@@ -88,6 +94,8 @@ def InstructionCreator(unionType, table):
         return SetLedsT.InitFromBuf(table.Bytes, table.Pos)
     if unionType == Instruction.Notification:
         return NotificationT.InitFromBuf(table.Bytes, table.Pos)
+    if unionType == Instruction.ConsoleLine:
+        return ConsoleLineT.InitFromBuf(table.Bytes, table.Pos)
     return None
 
 
@@ -1231,6 +1239,103 @@ class NotificationT(object):
         return notification
 
 
+class ConsoleLine(object):
+    __slots__ = ['_tab']
+
+    @classmethod
+    def GetRootAs(cls, buf, offset=0):
+        n = flatbuffers.encode.Get(flatbuffers.packer.uoffset, buf, offset)
+        x = ConsoleLine()
+        x.Init(buf, n + offset)
+        return x
+
+    @classmethod
+    def GetRootAsConsoleLine(cls, buf, offset=0):
+        """This method is deprecated. Please switch to GetRootAs."""
+        return cls.GetRootAs(buf, offset)
+    @classmethod
+    def ConsoleLineBufferHasIdentifier(cls, buf, offset, size_prefixed=False):
+        return flatbuffers.util.BufferHasIdentifier(buf, offset, b"\x43\x4D\x4E\x44", size_prefixed=size_prefixed)
+
+    # ConsoleLine
+    def Init(self, buf, pos):
+        self._tab = flatbuffers.table.Table(buf, pos)
+
+    # ConsoleLine
+    def Stream(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
+        if o != 0:
+            return self._tab.Get(flatbuffers.number_types.Uint8Flags, o + self._tab.Pos)
+        return 0
+
+    # ConsoleLine
+    def Line(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
+        if o != 0:
+            return self._tab.String(o + self._tab.Pos)
+        return None
+
+def ConsoleLineStart(builder):
+    builder.StartObject(2)
+
+def ConsoleLineAddStream(builder, stream):
+    builder.PrependUint8Slot(0, stream, 0)
+
+def ConsoleLineAddLine(builder, line):
+    builder.PrependUOffsetTRelativeSlot(1, flatbuffers.number_types.UOffsetTFlags.py_type(line), 0)
+
+def ConsoleLineEnd(builder):
+    return builder.EndObject()
+
+
+
+class ConsoleLineT(object):
+
+    # ConsoleLineT
+    def __init__(
+        self,
+        stream = 0,
+        line = None,
+    ):
+        self.stream = stream  # type: int
+        self.line = line  # type: Optional[str]
+
+    @classmethod
+    def InitFromBuf(cls, buf, pos):
+        consoleLine = ConsoleLine()
+        consoleLine.Init(buf, pos)
+        return cls.InitFromObj(consoleLine)
+
+    @classmethod
+    def InitFromPackedBuf(cls, buf, pos=0):
+        n = flatbuffers.encode.Get(flatbuffers.packer.uoffset, buf, pos)
+        return cls.InitFromBuf(buf, pos+n)
+
+    @classmethod
+    def InitFromObj(cls, consoleLine):
+        x = ConsoleLineT()
+        x._UnPack(consoleLine)
+        return x
+
+    # ConsoleLineT
+    def _UnPack(self, consoleLine):
+        if consoleLine is None:
+            return
+        self.stream = consoleLine.Stream()
+        self.line = consoleLine.Line()
+
+    # ConsoleLineT
+    def Pack(self, builder):
+        if self.line is not None:
+            line = builder.CreateString(self.line)
+        ConsoleLineStart(builder)
+        ConsoleLineAddStream(builder, self.stream)
+        if self.line is not None:
+            ConsoleLineAddLine(builder, line)
+        consoleLine = ConsoleLineEnd(builder)
+        return consoleLine
+
+
 class Command(object):
     __slots__ = ['_tab']
 
@@ -1297,7 +1402,7 @@ class CommandT(object):
         command = None,
     ):
         self.commandType = commandType  # type: int
-        self.command = command  # type: Union[None, 'CustomT', 'EnableCommandT', 'MoveTrajectoryT', 'FileTransferT', 'PlaySoundT', 'SetLedsT', 'NotificationT']
+        self.command = command  # type: Union[None, 'CustomT', 'EnableCommandT', 'MoveTrajectoryT', 'FileTransferT', 'PlaySoundT', 'SetLedsT', 'NotificationT', 'ConsoleLineT']
 
     @classmethod
     def InitFromBuf(cls, buf, pos):

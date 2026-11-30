@@ -11,6 +11,7 @@ import threading
 from collections.abc import Callable
 
 from .connection_loops import ConnectionLoops
+from .framing import frame
 
 
 class ConnectionManager(ConnectionLoops):
@@ -25,6 +26,8 @@ class ConnectionManager(ConnectionLoops):
         self.selector = selectors.DefaultSelector() # to pack tcp sockets together
         # ip -> (tcp socket, packet callback, on_connect callback)
         self.registry: dict[str, tuple[socket.socket, Callable[[bytes], None], Callable[[bool], None] | None]] = {}
+        # ip -> bytes received but not yet forming a complete frame (TCP is a stream)
+        self.tcp_buffers: dict[str, bytearray] = {}
         self.reconnect_queue = queue.Queue()
 
         # Set up the shared UDP socket
@@ -83,7 +86,10 @@ class ConnectionManager(ConnectionLoops):
             return False
 
         try:
-            sock.sendall(data) # ensure the entire payload is sent
+            # Framing: [uint32 length][flatbuffer]. The robot reads that header first;
+            # sending the bare flatbuffer made it treat the buffer's own size prefix
+            # as the frame length, i.e. every message was shifted by 4 bytes.
+            sock.sendall(frame(data)) # ensure the entire payload is sent
             return True
         except Exception as e:
             print(f"Failed to send data to {ip}: {e}")
@@ -98,6 +104,7 @@ class ConnectionManager(ConnectionLoops):
                     _, callback, on_connect = self.registry[ip]
                     self.reconnect_queue.put((ip, callback, on_connect)) # send it to the queue to be reconnected when the robot comes online again
                     del self.registry[ip]
+                    self.tcp_buffers.pop(ip, None)
                     if callable(on_connect):
                         on_connect(False)
                 sock.close()

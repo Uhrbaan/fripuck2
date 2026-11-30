@@ -163,6 +163,8 @@ class PeripheralMixin:
         # _handle_notification path already queues both.
         note = self.wait_notification(timeout=timeout)
         if note is None:
+            # A "file saved" notification may have arrived just before someone else
+            # consumed one (another upload, a strict handler): look again.
             print(f"Warning: no answer from the robot for '{remote_filename}' (timeout)")
             return None
         # A "file saved / unchanged" notification may be followed by a syntax error

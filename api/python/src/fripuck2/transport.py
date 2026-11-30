@@ -132,8 +132,6 @@ class TransportMixin:
     def _handle_notification(self, notification: "commands.NotificationT"):
         """Applies one Notification packet: stores it and reports it to the user."""
         # The generated object API keeps FlatBuffer strings as bytes.
-        print(f"Got Notification: code={notification.code}, message={notification.message}")
-        
         if isinstance(notification.message, bytes):
             notification.message = notification.message.decode(errors="replace")
         if isinstance(notification.filename, bytes):
@@ -141,8 +139,10 @@ class TransportMixin:
 
         self.last_notification = notification
 
-        # code None == "file saved" / informational, only printed when verbose
-        if notification.code == commands.ErrorCode.None_:
+        # Informational codes: "file saved", "unchanged", "content changed, send it".
+        # They are part of the normal protocol, not errors: only shown when verbose.
+        informational = (commands.ErrorCode.None_, commands.ErrorCode.Unchanged, commands.ErrorCode.NeedContent)
+        if notification.code in informational:
             if self.notification_verbose:
                 print(f"[robot] {notification.message or 'ok'}")
         else:
@@ -152,7 +152,7 @@ class TransportMixin:
                 where = f" ({notification.filename}" + (f", slot {notification.slot}" if notification.slot >= 0 else "") + ")"
             print(f"[robot] error {text}{where}")
 
-        if self.notification_strict and notification.code != commands.ErrorCode.None_:
+        if self.notification_strict and notification.code not in informational:
             raise RobotNotificationError(notification)
 
         # Wake anyone waiting on a specific answer (upload_file(), repl()).

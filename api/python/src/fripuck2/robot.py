@@ -51,8 +51,8 @@ class Robot(TransportMixin, ProtocolMixin, MotionMixin, LedMixin, PeripheralMixi
     ============================  =========================================
     File                          Methods
     ============================  =========================================
-    ``transport.py``              ``connect``, ``on_console``, ``console``,
-                                  ``wait_console``
+    ``transport.py``              ``connect``, ``set_lua_logs``, ``on_console``,
+                                  ``console``, ``wait_console``
     ``protocol.py``               ``batch``, ``custom``
     ``motion.py``                 ``drive``, ``move``, ``turn``, ``arc``,
                                   ``set_wheels``, ``movement_settings``
@@ -81,7 +81,7 @@ class Robot(TransportMixin, ProtocolMixin, MotionMixin, LedMixin, PeripheralMixi
     WHEEL_DIAMETER_M = 0.041
     WHEEL_DISTANCE_M = 0.053
 
-    def __init__(self, ip: str, history_size=100): 
+    def __init__(self, ip: str, history_size=100, lua_logs=True, log_lua=None): 
         """Creates a Robot handle for one e-puck2 running the fripuck2 firmware.
 
         Nothing is sent to the robot here: call :meth:`connect` to start the
@@ -96,6 +96,14 @@ class Robot(TransportMixin, ProtocolMixin, MotionMixin, LedMixin, PeripheralMixi
             ``robot.<sensor>.get_all()``. Older samples are dropped, so pick a
             size that covers the longest window you want to inspect (e.g. `1000`
             at ~50 Hz keeps roughly the last 20 seconds).
+        :param lua_logs: Print the Lua VM's output (``print`` and runtime errors)
+            on stdout as it arrives. On by default, since a script running on the
+            robot should look like one running locally. Turn it off when the
+            output is handled another way (:meth:`on_console`) or not wanted, and
+            change it later with :meth:`set_lua_logs` or ``robot.lua_logs = ...``.
+            Lines are always kept in :meth:`console` either way.
+        :param log_lua: Alias of ``lua_logs``, for when the method's name is more
+            natural to type. Passing both sets ``lua_logs`` to ``log_lua``.
 
         The following attributes are available after construction:
 
@@ -113,6 +121,8 @@ class Robot(TransportMixin, ProtocolMixin, MotionMixin, LedMixin, PeripheralMixi
             Default acceleration / deceleration in m/s^2, used by the movement
             methods when their ``accel`` / ``decel`` argument is left as ``None``.
             Change them in one go with :meth:`movement_settings`.
+        ``lua_logs``
+            Whether Lua output is printed on stdout (attr and ``log_lua`` alias).
 
         Example::
 
@@ -133,12 +143,12 @@ class Robot(TransportMixin, ProtocolMixin, MotionMixin, LedMixin, PeripheralMixi
         self._notification_condition = Condition()
 
         # Lua VM output (print + runtime errors), redirected over TCP. Lines are
-        # kept as a scrollback and shown locally unless a callback is registered.
+        # kept as a scrollback; they are printed on stdout unless log_lua is off.
         self._console_condition = Condition()
         self._console_listeners = []
         self.console_lines = []
         self.console_size = 200
-        self.console_verbose = True
+        self.lua_logs = lua_logs if log_lua is None else log_lua
 
         # True while the TCP connection to the robot is up. Set to False until
         # the connection is established and whenever it is lost.

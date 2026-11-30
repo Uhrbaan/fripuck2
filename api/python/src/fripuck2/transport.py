@@ -162,10 +162,11 @@ class TransportMixin:
             except Exception as exc:  # a user callback must not kill the receive thread
                 print(f"[robot] console callback failed: {exc}")
 
-        # Default display: exactly what the script would have printed on the laptop.
-        if self.console_verbose and self._console_listeners == []:
+        # print() and stderr are different things: an error must stand out, which is
+        # the only reason this is not a plain pass-through to stdout.
+        if self.lua_logs:
             if is_error:
-                print(f"[lua] {line}")
+                print(f"[lua error] {line}")
             else:
                 print(line)
 
@@ -227,13 +228,49 @@ class TransportMixin:
 
     # ------------------------------------------------------------------ console
 
+    # Lua output state. `lua_logs` is held in a plain attribute with its plain
+    # bool name, because user code is likely to read `robot.lua_logs`; `log_lua`
+    # stays free for the method. `Robot(log_lua=...)` connects the two for anyone
+    # who guesses the method's name instead of the attribute's.
+    log_lua = property(
+        lambda self: self.lua_logs,
+        lambda self, value: setattr(self, "lua_logs", bool(value)),
+        doc="Whether Lua VM output is printed on stdout; see :meth:`set_lua_logs`.",
+    )
+
+    def set_lua_logs(self, enabled: bool = True):
+        """Turns printing of the Lua VM's output on stdout on or off.
+
+        Everything a script prints, and every runtime error it raises, arrives on
+        the host anyway; this only decides whether it is also shown on your
+        terminal. Printing is **on by default** (:class:`Robot` is created with
+        ``lua_logs=True``), so a script behaves like it would locally; turn it off
+        for a script that prints in a loop, or when you handle the lines yourself
+        with :meth:`on_console`.
+
+        The lines keep accumulating in :meth:`console` and reach registered
+        callbacks regardless, so nothing is lost::
+
+            robot.set_lua_logs(False)   # silence print() output
+            ...
+            robot.set_lua_logs(True)    # show it again
+
+            robot.lua_logs = False      # the same, as an attribute
+
+        :param enabled: ``True`` (default) to print, ``False`` to stay quiet.
+        :return: ``self``, so calls can be chained.
+        """
+        self.lua_logs = bool(enabled)
+        return self
+
     def on_console(self, callback=None):
         """Registers a callback for every line the Lua VM writes.
 
         The robot redirects its Lua output to the host: ``print(...)`` in a script
         or hook, and runtime errors (``init.lua:42: attempt to index a nil value``),
-        arrive as lines. With a callback registered you get them live; otherwise
-        they are printed locally, as if the script had run on the laptop.
+        arrive as lines. If you only want to see them, do nothing: they are
+        printed on stdout by default (see :meth:`log_lua`). Register a callback to
+        process them yourself, e.g. to log them somewhere else.
 
         The callback is called on the connection thread, once per line,
         ``callback(stream, line)`` where ``stream`` is
@@ -241,6 +278,9 @@ class TransportMixin:
         ``Stream.Stderr`` and ``line`` is the text without its trailing newline.
         It must not block: append to a list or a ``queue.Queue`` and process the
         data on your own thread.
+
+        A callback runs *in addition to* the default printing; set
+        ``robot.lua_logs = False`` first if you want only your callback's output.
 
         Use it as a decorator or as a plain call::
 
@@ -250,8 +290,7 @@ class TransportMixin:
 
             robot.on_console(lambda stream, line: log(line))
 
-        Call it without an argument to remove every callback (the default printing
-        then comes back)::
+        Call it without an argument to remove every callback::
 
             robot.on_console()
 

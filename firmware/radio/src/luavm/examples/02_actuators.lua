@@ -12,7 +12,7 @@ local start_steps = nil
 
 function init()
     print("=== example 2: actuators ===")
-    robot.set_modules(motors = true, encoders = true)
+    robot.set_modules({motors = true, encoders = true})
 
     -- Binary LEDs (1, 3, 5, 7) and RGB LEDs (2, 4, 6, 8)
     robot.set_led("all", false)

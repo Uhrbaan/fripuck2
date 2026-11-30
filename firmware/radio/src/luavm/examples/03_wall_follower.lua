@@ -20,7 +20,7 @@ local function right_min() return math.min(prox[FRONT_RIGHT], prox[SIDE_RIGHT]) 
 
 function init()
     print("=== example 3: wall follower ===")
-    robot.set_modules(proximity = true, motors = true)
+    robot.set_modules({proximity = true, motors = true})
     robot.movement_settings(0.5, 1.0)
 
     robot.on("telemetry:proximity", function(p)

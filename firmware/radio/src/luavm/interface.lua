@@ -83,6 +83,8 @@ robot.selector = 0
 
 --- Enables or disables hardware modules. Anything not mentioned keeps its state.
 --- Nothing is enabled at boot: call this before using a sensor.
+--- Takes a **table argument**: `robot.set_modules({ tof = true, motors = true })`
+--- (not `robot.set_modules(tof = true, motors = true)`, which is not valid Lua).
 --- Available keys: `mode_selector`, `ir_receiver`, `battery`, `proximity`,
 --- `ring_led_1`..`ring_led_7`, `body_led`, `front_led`, `tof`, `imu`, `camera`,
 --- `motors`, `ground`, `encoders`, `mic_right`, `mic_left`, `mic_front`, `mic_back`.

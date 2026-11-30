@@ -16,7 +16,7 @@ function init()
     print("=== example 1: sensors ===")
 
     -- Nothing is enabled at boot: ask for what the script uses.
-    robot.set_modules(proximity = true, ground = true, tof = true, imu = true, encoders = true)
+    robot.set_modules({proximity = true, ground = true, tof = true, imu = true, encoders = true})
 
     -- Proximity: a table indexed 1..8, plus .ambient / .delta / .timestamp
     robot.on("telemetry:proximity", function(prox)

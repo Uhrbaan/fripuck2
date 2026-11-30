@@ -13,5 +13,6 @@ the selector to that position and reset the robot.
 Registration is exact: `robot.on("telemetry:tof", fn)` works, `robot.on("telemetry:to", fn)`
 is rejected with an error listing the valid names.
 
-Nothing is enabled at boot, so every example starts with `robot.set_modules(...)` for
-exactly the modules it uses.
+Nothing is enabled at boot, so every example starts with
+`robot.set_modules({ ... })` for exactly the modules it uses. Note the braces: the
+argument is a table, `robot.set_modules(tof = true)` is a Lua syntax error.

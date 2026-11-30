@@ -87,6 +87,12 @@ class PeripheralMixin:
         Set ``robot.notification_strict = True`` to raise
         :class:`~fripuck2.transport.RobotNotificationError` instead.
 
+        The content is hashed first (CRC-32). The robot compares it with the file it
+        already stores and answers ``Unchanged`` without any transfer when they
+        match, so re-running a script that uploads its own ``init.lua`` every time
+        costs nothing. A file that changed is sent in a second command, and read
+        back by the robot to verify the write.
+
         The file is read entirely into memory on your computer and shipped in a
         single command, so keep uploads small (a Lua init script, a model, ...).
 
@@ -125,30 +131,58 @@ class PeripheralMixin:
         # block there is nothing to wait for yet.
         wait = timeout is not None and timeout > 0 and self._command_queue is None
 
-        self._queue_or_send({
-            "type": "FileTransfer",
-            "filename": remote_filename,
-            # FlatBuffers Object API accepts a byte string / list of ints for [uint8]
-            "content": file_content, 
-            "selector_slot": selector_slot
-        })
+        from ._generated import commands_generated as _c
 
+        # Content digest: lets the robot skip a file it already has (students tend to
+        # re-upload on every run). Same CRC-32 the radio computes (see file_hash.h).
+        import zlib
+
+        digest = (zlib.crc32(file_content) & 0xFFFFFFFF).to_bytes(8, "little")
+
+        if wait:
+            # Probe first: ask whether the stored file already matches, without
+            # shipping the content. Small files are cheap either way, but this also
+            # gives the user a clear "unchanged" answer.
+            self._send_file_transfer(remote_filename, b"", selector_slot, digest)
+            answer = self.wait_notification(timeout=timeout)
+            if answer is None:
+                print(f"Warning: no answer from the robot for '{remote_filename}' (timeout)")
+                return None
+            if answer.code == _c.ErrorCode.Unchanged:
+                return answer  # same content already stored: no transfer at all
+            if answer.code != _c.ErrorCode.NeedContent:
+                # Bad name, storage full, ... The robot told us it will refuse the
+                # file: do not waste a transfer on the content.
+                return answer
+
+        self._send_file_transfer(remote_filename, file_content, selector_slot, digest)
         if not wait:
             return None
 
-        from ._generated import commands_generated as _c
-
+        # The write answer may be followed by a syntax-error notification; the
+        # _handle_notification path already queues both.
         note = self.wait_notification(timeout=timeout)
         if note is None:
             print(f"Warning: no answer from the robot for '{remote_filename}' (timeout)")
             return None
-        # A "file saved" notification may be followed by a syntax error from the
-        # compile check; give it a short grace period so the user sees both.
-        if note.code == _c.ErrorCode.None_:
+        # A "file saved / unchanged" notification may be followed by a syntax error
+        # from the compile check: give it a short grace period so the user sees both.
+        if note.code in (_c.ErrorCode.None_, _c.ErrorCode.Unchanged):
             late = self.wait_notification(timeout=0.2, accept=None)
-            if late is not None and late.code != _c.ErrorCode.None_:
+            if late is not None and late.code not in (_c.ErrorCode.None_,):
                 note = late
         return note
+
+    def _send_file_transfer(self, filename, content, selector_slot, digest):
+        """Queues or sends one FileTransfer command (probe or full upload)."""
+        self._queue_or_send({
+            "type": "FileTransfer",
+            "filename": filename,
+            # FlatBuffers Object API accepts a byte string / list of ints for [uint8]
+            "content": content,
+            "selector_slot": selector_slot,
+            "digest": digest,
+        })
 
     def play(self, mml: str, mode: int = PlayMode.Replace):
         """Plays a melody described in Music Macro Language (MML).

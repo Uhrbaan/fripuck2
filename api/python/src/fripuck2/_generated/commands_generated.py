@@ -56,6 +56,8 @@ class ErrorCode(object):
     WriteFailed = 2
     LuaSyntax = 3
     Unsupported = 4
+    Unchanged = 5
+    NeedContent = 6
 
 
 class Instruction(object):
@@ -510,8 +512,35 @@ class FileTransfer(object):
             return self._tab.Get(flatbuffers.number_types.Int8Flags, o + self._tab.Pos)
         return -1
 
+    # FileTransfer
+    def Sha256(self, j):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
+        if o != 0:
+            a = self._tab.Vector(o)
+            return self._tab.Get(flatbuffers.number_types.Uint8Flags, a + flatbuffers.number_types.UOffsetTFlags.py_type(j * 1))
+        return 0
+
+    # FileTransfer
+    def Sha256AsNumpy(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
+        if o != 0:
+            return self._tab.GetVectorAsNumpy(flatbuffers.number_types.Uint8Flags, o)
+        return 0
+
+    # FileTransfer
+    def Sha256Length(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
+        if o != 0:
+            return self._tab.VectorLen(o)
+        return 0
+
+    # FileTransfer
+    def Sha256IsNone(self):
+        o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(10))
+        return o == 0
+
 def FileTransferStart(builder):
-    builder.StartObject(3)
+    builder.StartObject(4)
 
 def FileTransferAddFilename(builder, filename):
     builder.PrependUOffsetTRelativeSlot(0, flatbuffers.number_types.UOffsetTFlags.py_type(filename), 0)
@@ -532,6 +561,19 @@ def FileTransferCreateContentVector(builder, data):
 def FileTransferAddSelectorSlot(builder, selectorSlot):
     builder.PrependInt8Slot(2, selectorSlot, -1)
 
+def FileTransferAddSha256(builder, sha256):
+    builder.PrependUOffsetTRelativeSlot(3, flatbuffers.number_types.UOffsetTFlags.py_type(sha256), 0)
+
+def FileTransferStartSha256Vector(builder, numElems):
+    return builder.StartVector(1, numElems, 1)
+
+def FileTransferCreateSha256Vector(builder, data):
+    data = list(data)
+    builder.StartVector(1, len(data), 1)
+    for item in reversed(data):
+        builder.PrependUint8(item)
+    return builder.EndVector()
+
 def FileTransferEnd(builder):
     return builder.EndObject()
 
@@ -549,10 +591,12 @@ class FileTransferT(object):
         filename = None,
         content = None,
         selectorSlot = -1,
+        sha256 = None,
     ):
         self.filename = filename  # type: Optional[str]
         self.content = content  # type: Optional[List[int]]
         self.selectorSlot = selectorSlot  # type: int
+        self.sha256 = sha256  # type: Optional[List[int]]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -584,6 +628,13 @@ class FileTransferT(object):
             else:
                 self.content = fileTransfer.ContentAsNumpy()
         self.selectorSlot = fileTransfer.SelectorSlot()
+        if not fileTransfer.Sha256IsNone():
+            if np is None:
+                self.sha256 = []
+                for i in range(fileTransfer.Sha256Length()):
+                    self.sha256.append(fileTransfer.Sha256(i))
+            else:
+                self.sha256 = fileTransfer.Sha256AsNumpy()
 
     # FileTransferT
     def Pack(self, builder):
@@ -597,12 +648,22 @@ class FileTransferT(object):
                 for i in reversed(range(len(self.content))):
                     builder.PrependUint8(self.content[i])
                 content = builder.EndVector()
+        if self.sha256 is not None:
+            if np is not None and type(self.sha256) is np.ndarray:
+                sha256 = builder.CreateNumpyVector(self.sha256)
+            else:
+                FileTransferStartSha256Vector(builder, len(self.sha256))
+                for i in reversed(range(len(self.sha256))):
+                    builder.PrependUint8(self.sha256[i])
+                sha256 = builder.EndVector()
         FileTransferStart(builder)
         if self.filename is not None:
             FileTransferAddFilename(builder, filename)
         if self.content is not None:
             FileTransferAddContent(builder, content)
         FileTransferAddSelectorSlot(builder, self.selectorSlot)
+        if self.sha256 is not None:
+            FileTransferAddSha256(builder, sha256)
         fileTransfer = FileTransferEnd(builder)
         return fileTransfer
 

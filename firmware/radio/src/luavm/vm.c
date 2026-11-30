@@ -13,6 +13,7 @@
 #include "custom.h"
 
 #include "commands/notify.h"
+#include "slots.h"
 
 #define LUA_EVENT_POOL_SIZE 10
 
@@ -127,9 +128,9 @@ void lua_vm(void* argument) {
     while ((current_slot = get_current_selector_data()) == -1) vTaskDelay(10);
 
     char boot_script[64];
-    snprintf(boot_script, sizeof(boot_script), "/lfs/%X/init.lua", current_slot);
+    slot_boot_script((uint8_t)current_slot, boot_script, sizeof(boot_script));
 
-    ESP_LOGI(TAG, "Booting selector slot %X -> %s", current_slot, boot_script);
+    ESP_LOGI(TAG, "Booting selector slot %u -> %s", (unsigned)current_slot, boot_script);
 
     // Attempt to load the slot's init.lua
     if (luaL_loadfile(L, boot_script) != 0 || lua_pcall(L, 0, 0, 0) != 0) {

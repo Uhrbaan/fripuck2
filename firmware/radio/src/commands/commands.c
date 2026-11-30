@@ -15,7 +15,11 @@
 #include "uart/uart.h"
 #include "notify.h"
 #include "luavm/lua_check.h"
+#include "slots.h"
+#include <stdbool.h>
+#include <string.h>
 #include <sys/stat.h>
+#include "file_hash.h"
 #include "rgbleds/rgbleds.h"
 #include "opcodes.h"
 
@@ -105,12 +109,45 @@ static void apply_fb_led_entry(ns(LedTarget_enum_t) target, bool is_on, rgb_colo
 }
 
 /**
+ * @brief Computes the content digest of a file already stored in LittleFS.
+ *
+ * Same helper as the host (see file_hash.h): CRC-32, so both sides agree without
+ * pulling a crypto stack on the radio.
+ *
+ * @param path    File to hash.
+ * @param digest  Receives FILE_HASH_LEN bytes.
+ * @return `0` on success, `-1` if the file cannot be opened or read.
+ */
+static int hash_file(const char* path, uint8_t digest[FILE_HASH_LEN]) {
+    FILE* f = fopen(path, "rb");
+    if (f == NULL) return -1;
+
+    file_hash_t h;
+    file_hash_init(&h);
+
+    uint8_t chunk[256];
+    size_t read;
+    while ((read = fread(chunk, 1, sizeof(chunk), f)) > 0) {
+        file_hash_update(&h, chunk, read);
+    }
+    int err = ferror(f) ? -1 : 0;
+    fclose(f);
+
+    file_hash_final(&h, digest);
+    return err;
+}
+
+/**
  * @brief Writes one uploaded file to LittleFS and reports the outcome to the host.
  *
  * Every failure path sends a Notification over TCP: the user needs to know that an
  * upload was rejected instead of silently running an old version of the script.
  * Lua sources are also compiled (not executed) so syntax errors are reported at
  * upload time rather than at the next boot.
+ *
+ * When the command carries a SHA-256 digest, a file that is already identical is
+ * left untouched (students tend to re-upload on every run). An empty content with a
+ * digest is a probe: the answer says "unchanged" or "need_content".
  */
 static void handle_file_transfer(FripuckProtocol_Commands_FileTransfer_table_t file_cmd) {
     const char* filename = FripuckProtocol_Commands_FileTransfer_filename(file_cmd);
@@ -118,6 +155,10 @@ static void handle_file_transfer(FripuckProtocol_Commands_FileTransfer_table_t f
 
     flatbuffers_uint8_vec_t content = FripuckProtocol_Commands_FileTransfer_content(file_cmd);
     const size_t content_len = flatbuffers_uint8_vec_len(content);
+
+    flatbuffers_uint8_vec_t digest = FripuckProtocol_Commands_FileTransfer_sha256(file_cmd);
+    const size_t digest_len = flatbuffers_uint8_vec_len(digest);
+    const bool has_digest = (digest_len == FILE_HASH_LEN);
 
     if (filename == NULL || filename[0] == '\0' || strstr(filename, "..") != NULL || strchr(filename, '/') != NULL) {
         ESP_LOGE(TAG, "Invalid upload filename: %s", filename ? filename : "(null)");
@@ -127,16 +168,36 @@ static void handle_file_transfer(FripuckProtocol_Commands_FileTransfer_table_t f
     }
 
     char filepath[64];
-    if (slot >= 0 && slot <= 15) {
+    if (slot >= 0 && slot < SLOT_COUNT) {
         // Ensure the slot directory exists (LittleFS does not create directories on write).
         char dirpath[16];
-        snprintf(dirpath, sizeof(dirpath), "/lfs/%X", slot);
+        slot_directory((uint8_t)slot, dirpath, sizeof(dirpath));
         mkdir(dirpath, 0777);  // Fails harmlessly if the directory already exists.
 
-        snprintf(filepath, sizeof(filepath), "/lfs/%X/%s", slot, filename);
+        snprintf(filepath, sizeof(filepath), "%s/%s", dirpath, filename);
     } else {
         // Shared module in the root directory.
         snprintf(filepath, sizeof(filepath), "/lfs/%s", filename);
+    }
+
+    // Skip the write when the stored file already has the announced content.
+    if (has_digest) {
+        uint8_t stored[FILE_HASH_LEN];
+        if (hash_file(filepath, stored) == 0 && memcmp(stored, digest, FILE_HASH_LEN) == 0) {
+            ESP_LOGI(TAG, "Unchanged: %s", filepath);
+            notify_send(FripuckProtocol_Commands_ErrorCode_Unchanged, filename, slot, "file unchanged, upload skipped");
+            return;
+        }
+        if (content_len == 0) {
+            // Probe: the host only asked whether the content changed.
+            ESP_LOGI(TAG, "Content changed: %s", filepath);
+            notify_send(FripuckProtocol_Commands_ErrorCode_NeedContent, filename, slot, "content changed, send it");
+            return;
+        }
+    } else if (content_len == 0) {
+        notify_printf(FripuckProtocol_Commands_ErrorCode_WriteFailed, filename, slot,
+                      "Refusing to write an empty file without a digest");
+        return;
     }
 
     FILE* f = fopen(filepath, "w");
@@ -157,6 +218,18 @@ static void handle_file_transfer(FripuckProtocol_Commands_FileTransfer_table_t f
     }
 
     ESP_LOGI(TAG, "Saved %s (%u bytes)", filepath, (unsigned)content_len);
+
+    // Read it back and compare with the announced digest: catches a truncated or
+    // corrupted flash write before the user relies on the file.
+    if (has_digest) {
+        uint8_t stored[FILE_HASH_LEN];
+        if (hash_file(filepath, stored) != 0 || memcmp(stored, digest, FILE_HASH_LEN) != 0) {
+            ESP_LOGE(TAG, "Stored file does not match its digest: %s", filepath);
+            notify_printf(FripuckProtocol_Commands_ErrorCode_WriteFailed, filename, slot,
+                          "%s was written but does not match its checksum (flash problem?)", filepath);
+            return;
+        }
+    }
 
     // Compile Lua sources without running them: catches syntax errors now rather
     // than at the next boot. The file stays on disk even when it does not compile,

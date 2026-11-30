@@ -84,7 +84,8 @@ class ProtocolMixin:
             cmd.command = commands.FileTransferT(
                 filename=intent["filename"],
                 content=intent["content"],
-                selectorSlot=intent["selector_slot"]
+                selectorSlot=intent["selector_slot"],
+                sha256=intent.get("digest", []),
             )
         elif intent["type"] == "PlaySound": 
             cmd.commandType = commands.Instruction.PlaySound
@@ -124,12 +125,8 @@ class ProtocolMixin:
 
         batch_offset = batch_obj.Pack(builder)
         builder.FinishSizePrefixed(batch_offset, file_identifier=b"CMND")
-
         data = bytes(builder.Output())
-        size_prefix, = struct.unpack_from('<I', data, 0)
-        root_off,    = struct.unpack_from('<I', data, 4)
-        print(f"total={len(data)} prefix={size_prefix} (expect {len(data)-4}) root_off={root_off}")
-        print(data[:16].hex(' '))   # bytes 8..11 should be 43 4d 4e 44 ("CMND")
+
         self._send_tcp(data)
 
     def _queue_or_send(self, intent):

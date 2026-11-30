@@ -359,6 +359,8 @@ __flatbuffers_define_integer_type(FripuckProtocol_Commands_ErrorCode, FripuckPro
 #define FripuckProtocol_Commands_ErrorCode_WriteFailed ((FripuckProtocol_Commands_ErrorCode_enum_t)UINT16_C(2))
 #define FripuckProtocol_Commands_ErrorCode_LuaSyntax ((FripuckProtocol_Commands_ErrorCode_enum_t)UINT16_C(3))
 #define FripuckProtocol_Commands_ErrorCode_Unsupported ((FripuckProtocol_Commands_ErrorCode_enum_t)UINT16_C(4))
+#define FripuckProtocol_Commands_ErrorCode_Unchanged ((FripuckProtocol_Commands_ErrorCode_enum_t)UINT16_C(5))
+#define FripuckProtocol_Commands_ErrorCode_NeedContent ((FripuckProtocol_Commands_ErrorCode_enum_t)UINT16_C(6))
 
 static inline const char *FripuckProtocol_Commands_ErrorCode_name(FripuckProtocol_Commands_ErrorCode_enum_t value)
 {
@@ -368,6 +370,8 @@ static inline const char *FripuckProtocol_Commands_ErrorCode_name(FripuckProtoco
     case FripuckProtocol_Commands_ErrorCode_WriteFailed: return "WriteFailed";
     case FripuckProtocol_Commands_ErrorCode_LuaSyntax: return "LuaSyntax";
     case FripuckProtocol_Commands_ErrorCode_Unsupported: return "Unsupported";
+    case FripuckProtocol_Commands_ErrorCode_Unchanged: return "Unchanged";
+    case FripuckProtocol_Commands_ErrorCode_NeedContent: return "NeedContent";
     default: return "";
     }
 }
@@ -380,6 +384,8 @@ static inline int FripuckProtocol_Commands_ErrorCode_is_known_value(FripuckProto
     case FripuckProtocol_Commands_ErrorCode_WriteFailed: return 1;
     case FripuckProtocol_Commands_ErrorCode_LuaSyntax: return 1;
     case FripuckProtocol_Commands_ErrorCode_Unsupported: return 1;
+    case FripuckProtocol_Commands_ErrorCode_Unchanged: return 1;
+    case FripuckProtocol_Commands_ErrorCode_NeedContent: return 1;
     default: return 0;
     }
 }
@@ -455,6 +461,7 @@ __flatbuffers_table_as_root(FripuckProtocol_Commands_FileTransfer)
 __flatbuffers_define_string_field(0, FripuckProtocol_Commands_FileTransfer, filename, 0)
 __flatbuffers_define_vector_field(1, FripuckProtocol_Commands_FileTransfer, content, flatbuffers_uint8_vec_t, 0)
 __flatbuffers_define_scalar_field(2, FripuckProtocol_Commands_FileTransfer, selector_slot, flatbuffers_int8, int8_t, INT8_C(-1))
+__flatbuffers_define_vector_field(3, FripuckProtocol_Commands_FileTransfer, sha256, flatbuffers_uint8_vec_t, 0)
 
 struct FripuckProtocol_Commands_PlaySound_table { uint8_t unused__; };
 

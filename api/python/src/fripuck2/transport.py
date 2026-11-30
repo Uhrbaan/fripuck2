@@ -63,12 +63,23 @@ class TransportMixin:
         self.connected = connected
 
     def _receive_packet(self, data: bytes):
-        """Decodes one packet received from the robot (UDP sensor batch or TCP command batch).
+        """Decodes one packet received from the robot.
 
-        Both directions use size-prefixed FlatBuffers. The radio forwards the SPI
-        payload only (its CRC/length header is stripped on the radio side), so a
-        buffer is either a ``SensorBatch`` (identifier ``SENS`` at offset 4) or a
-        ``CommandBatch`` (robot notifications, no identifier).
+        Two packet kinds arrive on this callback and are told apart by their
+        FlatBuffer file identifier:
+
+        * **sensor batches** (UDP, from the telemetry task) carry ``SENS``. They are
+          plain FlatBuffers: no size prefix, because the SPI header and then the UDP
+          datagram boundary already gave the length. The identifier therefore sits
+          right after the root offset, i.e. at byte 4.
+        * **command batches** (TCP, currently only robot notifications) carry
+          ``CMND``.
+
+        In both cases the buffer starts with the root table offset, so no header has
+        to be skipped before parsing.
+
+        TODO: unify both on one framing (size-prefixed) once flatc/flatcc agree on
+        the offset; right now that costs more than it solves.
         """
         if len(data) < 8:
             return
@@ -100,9 +111,7 @@ class TransportMixin:
         Runs on the connection thread. Notifications are stored on the robot object
         so the user can inspect the last one, and printed unless the robot was asked
         to be quiet about them.
-        """
-        print(f"Recieved command: {bytes.hex(data[:32])}")
-        
+        """        
         if len(data) < 8:
             return
         # Size-prefixed buffer: the root table offset starts after the 4-byte size.

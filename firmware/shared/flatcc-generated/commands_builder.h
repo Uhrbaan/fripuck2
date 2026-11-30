@@ -74,7 +74,7 @@ __flatbuffers_build_table(flatbuffers_, FripuckProtocol_Commands_MoveTrajectory,
 static const flatbuffers_voffset_t __FripuckProtocol_Commands_FileTransfer_required[] = { 0 };
 typedef flatbuffers_ref_t FripuckProtocol_Commands_FileTransfer_ref_t;
 static FripuckProtocol_Commands_FileTransfer_ref_t FripuckProtocol_Commands_FileTransfer_clone(flatbuffers_builder_t *B, FripuckProtocol_Commands_FileTransfer_table_t t);
-__flatbuffers_build_table(flatbuffers_, FripuckProtocol_Commands_FileTransfer, 3)
+__flatbuffers_build_table(flatbuffers_, FripuckProtocol_Commands_FileTransfer, 4)
 
 static const flatbuffers_voffset_t __FripuckProtocol_Commands_PlaySound_required[] = { 0, 0 };
 typedef flatbuffers_ref_t FripuckProtocol_Commands_PlaySound_ref_t;
@@ -125,8 +125,8 @@ __flatbuffers_build_table_prolog(flatbuffers_, FripuckProtocol_Commands_EnableCo
 static inline FripuckProtocol_Commands_MoveTrajectory_ref_t FripuckProtocol_Commands_MoveTrajectory_create(flatbuffers_builder_t *B __FripuckProtocol_Commands_MoveTrajectory_formal_args);
 __flatbuffers_build_table_prolog(flatbuffers_, FripuckProtocol_Commands_MoveTrajectory, FripuckProtocol_Commands_MoveTrajectory_file_identifier, FripuckProtocol_Commands_MoveTrajectory_type_identifier)
 
-#define __FripuckProtocol_Commands_FileTransfer_formal_args , flatbuffers_string_ref_t v0, flatbuffers_uint8_vec_ref_t v1, int8_t v2
-#define __FripuckProtocol_Commands_FileTransfer_call_args , v0, v1, v2
+#define __FripuckProtocol_Commands_FileTransfer_formal_args , flatbuffers_string_ref_t v0, flatbuffers_uint8_vec_ref_t v1, int8_t v2, flatbuffers_uint8_vec_ref_t v3
+#define __FripuckProtocol_Commands_FileTransfer_call_args , v0, v1, v2, v3
 static inline FripuckProtocol_Commands_FileTransfer_ref_t FripuckProtocol_Commands_FileTransfer_create(flatbuffers_builder_t *B __FripuckProtocol_Commands_FileTransfer_formal_args);
 __flatbuffers_build_table_prolog(flatbuffers_, FripuckProtocol_Commands_FileTransfer, FripuckProtocol_Commands_FileTransfer_file_identifier, FripuckProtocol_Commands_FileTransfer_type_identifier)
 
@@ -282,12 +282,14 @@ static FripuckProtocol_Commands_MoveTrajectory_ref_t FripuckProtocol_Commands_Mo
 __flatbuffers_build_string_field(0, flatbuffers_, FripuckProtocol_Commands_FileTransfer_filename, FripuckProtocol_Commands_FileTransfer)
 __flatbuffers_build_vector_field(1, flatbuffers_, FripuckProtocol_Commands_FileTransfer_content, flatbuffers_uint8, uint8_t, FripuckProtocol_Commands_FileTransfer)
 __flatbuffers_build_scalar_field(2, flatbuffers_, FripuckProtocol_Commands_FileTransfer_selector_slot, flatbuffers_int8, int8_t, 1, 1, INT8_C(-1), FripuckProtocol_Commands_FileTransfer)
+__flatbuffers_build_vector_field(3, flatbuffers_, FripuckProtocol_Commands_FileTransfer_sha256, flatbuffers_uint8, uint8_t, FripuckProtocol_Commands_FileTransfer)
 
 static inline FripuckProtocol_Commands_FileTransfer_ref_t FripuckProtocol_Commands_FileTransfer_create(flatbuffers_builder_t *B __FripuckProtocol_Commands_FileTransfer_formal_args)
 {
     if (FripuckProtocol_Commands_FileTransfer_start(B)
         || FripuckProtocol_Commands_FileTransfer_filename_add(B, v0)
         || FripuckProtocol_Commands_FileTransfer_content_add(B, v1)
+        || FripuckProtocol_Commands_FileTransfer_sha256_add(B, v3)
         || FripuckProtocol_Commands_FileTransfer_selector_slot_add(B, v2)) {
         return 0;
     }
@@ -300,6 +302,7 @@ static FripuckProtocol_Commands_FileTransfer_ref_t FripuckProtocol_Commands_File
     if (FripuckProtocol_Commands_FileTransfer_start(B)
         || FripuckProtocol_Commands_FileTransfer_filename_pick(B, t)
         || FripuckProtocol_Commands_FileTransfer_content_pick(B, t)
+        || FripuckProtocol_Commands_FileTransfer_sha256_pick(B, t)
         || FripuckProtocol_Commands_FileTransfer_selector_slot_pick(B, t)) {
         return 0;
     }

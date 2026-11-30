@@ -48,6 +48,10 @@ table FileTransfer {
     filename: string;
     content: [uint8];
     selector_slot: int8 = -1; // -1 = module, 0-15 = boot slot
+    // SHA-256 of `content`. Optional: when present, the robot compares it with the
+    // stored file and skips the write when it is identical. An empty content with a
+    // digest is a probe: the robot answers "unchanged" or "need_content".
+    sha256: [uint8];
 }
 
 enum PlayMode : uint8 {
@@ -100,7 +104,9 @@ enum ErrorCode : uint16 {
     InvalidPath = 1, // bad filename, bad slot, directory could not be created
     WriteFailed = 2, // fopen/fwrite/fclose failed (storage full, ...)
     LuaSyntax = 3,   // the file does not compile, or the script failed at boot
-    Unsupported = 4  // the command is not supported by this firmware
+    Unsupported = 4, // the command is not supported by this firmware
+    Unchanged = 5,   // the uploaded file is already stored with the same hash
+    NeedContent = 6  // probe answered: the file differs, send the content
 }
 
 table Notification {

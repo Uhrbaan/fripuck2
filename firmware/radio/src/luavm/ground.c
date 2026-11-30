@@ -10,19 +10,31 @@ static const char* TAG = "GROUND LTYPE";
 // (data). Else, we should return two objects: (delta, ambient)
 
 /**
- * This file creates the lua datatype for ground sensors. If `ground` is the data returned from the hook, it can be
- * accessed as follows:
+ * Lua datatype for the ground and cliff sensors.
  *
- * ground[1-3] -> ground values of FripuckProtocol_Sensors_GroundData.delta.g0-2
- * ground.vm_ground[1-3] -> identical
- * vm_ground.ambient[1-8] -> vm_ground values of FripuckProtocol_Sensors_ĜroundData.ambient.g0-2
+ * | Expression | Value |
+ * |---|---|
+ * | `ground[1..3]` | ground sensor delta values (g0..g2) |
+ * | `ground[4..5]` | cliff sensor delta values (cliff0, cliff1) |
+ * | `ground.delta[1..5]` | same as the index accessor |
+ * | `ground.ambient[1..5]` | ambient light of the same five sensors |
+ * | `ground.timestamp` | sample time in milliseconds since boot (wraps) |
  */
 
 typedef FripuckProtocol_Sensors_GroundData_t GroundData;
 static GroundData* vm_ground = NULL;
 typedef struct {
-    uint16_t* base;
+    uint16_t* base;  // first of the five values: g0..g2 then cliff0..cliff1
 } GroundArrayView;
+
+/** Copies the three ground and then the two cliff values into @p out. */
+static void ground_values(const GroundArrayView* view, uint16_t out[5]) {
+    if (view->base == NULL) {
+        memset(out, 0, 5 * sizeof(uint16_t));
+        return;
+    }
+    memcpy(out, view->base, 5 * sizeof(uint16_t));  // g0..g2 then cliff0..cliff1
+}
 
 static GroundData double_ground_buffers[2] = {0};
 static volatile int active_ground_buffer = 0;
@@ -40,9 +52,10 @@ static int l_ground_array_index(lua_State* L) {
 
     if (lua_type(L, 2) == LUA_TNUMBER) {
         int i = lua_tointeger(L, 2);
-        if (i < 1 || i > 3) return luaL_error(L, "index %d out of range [1,3]", i);
-        lua_pushinteger(L, view->base[i - 1]);
-        // TODO: add back cliff sensors, although nobody uses them.
+        if (i < 1 || i > 5) return luaL_error(L, "index %d out of range [1,5]", i);
+        uint16_t values[5];
+        ground_values(view, values);
+        lua_pushinteger(L, values[i - 1]);
         return 1;
     }
 
@@ -51,7 +64,7 @@ static int l_ground_array_index(lua_State* L) {
 }
 
 static int l_ground_array_len(lua_State* L) {
-    lua_pushinteger(L, 3);
+    lua_pushinteger(L, 5);
     return 1;
 }
 
@@ -159,7 +172,9 @@ int register_ground_hook(lua_State* L, int narg) {
 
     lua_pushvalue(L, narg);
 
-    // Store the function in the registry and get reference
+    // Store the function in the registry, releasing a previous registration first
+    // (otherwise every re-registration leaks a registry slot).
+    if (ground_lua_func_ref != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, ground_lua_func_ref);
     ground_lua_func_ref = luaL_ref(L, LUA_REGISTRYINDEX);
     ESP_LOGI(TAG, "Registered vm_ground hook successfully.");
     return 0;

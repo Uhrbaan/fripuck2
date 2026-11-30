@@ -6,6 +6,8 @@
 #include "ground.h"
 #include "tof.h"
 #include "encoder.h"
+#include "proximity.h"
+#include "imu.h"
 #include "selector.h"
 #include "custom.h"
 #include "opcodes.h"
@@ -33,13 +35,13 @@ static const char* hook_names[HOOK_NUM] = {
 };
 
 static const hook_register_fn hook_register_functions[] = {
-    [HOOK_TELEMETRY_PROXIMITY] = NULL,
+    [HOOK_TELEMETRY_PROXIMITY] = register_proximity_hook,
     [HOOK_TELEMETRY_GROUND] = register_ground_hook,
     [HOOK_TELEMETRY_TOF] = register_tof_hook,
     [HOOK_TELEMETRY_BATTERY] = NULL,
     [HOOK_TELEMETRY_ENCODER] = register_encoder_hook,
     [HOOK_TELEMETRY_SELECTOR] = register_selector_hook,
-    [HOOK_TELEMETRY_IMU] = NULL,
+    [HOOK_TELEMETRY_IMU] = register_imu_hook,
     [HOOK_TELEMETRY_VOLUME] = NULL,
     [HOOK_COMMAND_CUSTOM] = register_custom_hook,
     // TODO: commands
@@ -59,9 +61,16 @@ static int l_robot_index(lua_State* L) {
     if (strcmp(key, "encoders") == 0) {
         return push_encoder_data(L);
     }
-    // ... add more sensors here as they come online:
-    // if (strcmp(key, "tof") == 0)  return push_tof_data(L);
-    // if (strcmp(key, "battery") == 0) return push_battery_data(L);
+    if (strcmp(key, "tof") == 0) {
+        return push_tof_data(L);
+    }
+    if (strcmp(key, "prox") == 0 || strcmp(key, "proximity") == 0) {
+        return push_proximity_data(L);
+    }
+    if (strcmp(key, "imu") == 0) {
+        return push_imu_data(L);
+    }
+    // Still missing: battery (no driver on the controller yet).
 
     // Unknown key: return nil (Lua convention) rather than error,
     // so users can do `if robot.foo then ... end`.
@@ -80,9 +89,11 @@ int L_robot_on(lua_State* L) {
     const char* hook_name = luaL_checkstring(L, 1);
     ESP_LOGI(TAG, "Trying to register `%s`", hook_name);
 
+    // Exact match: a prefix match would let "telemetry:to" silently select
+    // "telemetry:tof". Only the custom: family uses a prefix.
     enum hooks hook_id = -1;
     for (int i = 0; i < HOOK_NUM; i++) {
-        if (strncmp(hook_name, hook_names[i], 40) == 0) {
+        if (hook_names[i] != NULL && strcmp(hook_name, hook_names[i]) == 0) {
             hook_id = i;
             break;
         }
@@ -93,8 +104,10 @@ int L_robot_on(lua_State* L) {
         strncmp(hook_name, hook_names[HOOK_COMMAND_CUSTOM], strlen(hook_names[HOOK_COMMAND_CUSTOM])) == 0) {
         hook_id = HOOK_COMMAND_CUSTOM;
     }
-    if (hook_id == -1) {
-        return luaL_error(L, "Invalid hook !");
+    if (hook_id == -1 || hook_register_functions[hook_id] == NULL) {
+        return luaL_error(L, "Invalid hook '%s' (known: telemetry:proximity, telemetry:ground, "
+                             "telemetry:tof, telemetry:encoder, telemetry:selector, telemetry:imu, custom:<topic>)",
+                          hook_name);
     }
 
     // Takes care of the function argument (argument 2)

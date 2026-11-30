@@ -31,10 +31,35 @@ end
 ```
 
 ## Available hooks
-Most FB schema types should be available, where the `telemetry:` prefix is for the the data types in the `sensors.fbs` and `command:` for the data types in the `commands.fbs` schema.
 
-Currently wired to the VM: `telemetry:ground`, `telemetry:tof`, `telemetry:selector`,
-`telemetry:encoder` and `custom:<topic>`.
+Every sensor is available twice: as a hook (`robot.on("telemetry:x", fn)`, called
+once per sample) and as a readable value (`robot.x`, always the latest sample).
+
+| Hook | Value as a hook parameter | `robot.` accessor |
+|---|---|---|
+| `telemetry:proximity` | table: `[1..8]` and `.reflected`, `.ambient`, `.delta`, `.timestamp` | `robot.prox` |
+| `telemetry:ground` | table: `[1..3]` ground, `[4..5]` cliff, `.delta`, `.ambient`, `.timestamp` | `robot.ground` |
+| `telemetry:tof` | number, millimetres | `robot.tof` |
+| `telemetry:imu` | table: `.acc`, `.gyro`, `.mag` (`{x, y, z}` and `[1..3]`), `.temperature`, `.timestamp` | `robot.imu` |
+| `telemetry:encoder` | table: `.left`, `.right`, `.left_forward`, ... per-direction totals | `robot.encoders` |
+| `telemetry:selector` | number, 0 to 15 (only fires when the position changes) | `robot.selector` |
+| `custom:<topic>` | string payload (see below) | - |
+
+Examples:
+
+```lua
+robot.on("telemetry:tof", function(distance)      -- number
+    if distance < 200 then robot.set_led(1, true) end
+end)
+
+robot.on("telemetry:proximity", function(prox)    -- table
+    if prox[1] > 3000 then print("obstacle ahead") end
+end)
+
+robot.on("telemetry:imu", function(imu)
+    print(string.format("acc z = %.2f m/s^2", imu.acc.z))
+end)
+```
 
 `robot.encoders` (and the `telemetry:encoder` hook) exposes the steps the firmware
 commanded the stepper motors to take: the e-puck2 has no wheel position feedback.
@@ -48,6 +73,15 @@ robot.on("telemetry:encoder", function(enc)
     if not start then start = enc.left end
 end)
 ```
+
+Hooks must be registered with their exact name: `"telemetry:to"` is rejected rather
+than silently selecting `telemetry:tof`. Registering `nil` unregisters the hook.
+
+Not wired yet: `telemetry:battery` (no driver on the controller) and
+`telemetry:volume` (audio levels); `robot.camera` and raw audio are out of scope for
+the radio chip.
+
+Runnable examples for every feature live in `examples/` (see `examples/README.md`).
 
 On top of that, the user can extend the communication protocol with the VM using the `Custom` data type. 
 This data type features a `.topic` field. A Lua script can hook into `custom:topic` where topic is the custom topic defined in the `Custom.topic` field. This gives access to either a custom object with `.payload` and `.message` fields, or one argument for each if two arguments are provided in the function.

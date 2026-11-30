@@ -1,0 +1,170 @@
+#include "esp_log.h"
+#include <freertos/FreeRTOS.h>
+#include <string.h>
+
+#include "vm.h"
+#include "imu.h"
+
+static const char* TAG = "IMU LTYPE";
+
+/**
+ * Lua datatype for the inertial measurement unit.
+ *
+ * An object (`robot.imu` or the hook parameter) exposes:
+ *
+ * | Expression | Value |
+ * |---|---|
+ * | `imu.acc[1..3]` | acceleration x, y, z in m/s^2 |
+ * | `imu.gyro[1..3]` | angular rate x, y, z in rad/s |
+ * | `imu.mag[1..3]` | magnetic field x, y, z in uT (always 0 on this board) |
+ * | `imu.acc.x` / `.y` / `.z` | same values, by name |
+ * | `imu.temperature` | degrees Celsius |
+ * | `imu.timestamp` | sample time in milliseconds since boot (wraps) |
+ *
+ * A 3D vector is a table `{x = ..., y = ..., z = ...}` that also supports
+ * `v[1]`, `v[2]`, `v[3]`.
+ */
+
+typedef FripuckProtocol_Sensors_ImuData_t ImuData;
+
+// Double buffering to safely pass data between the SPI context and the Lua VM context
+static ImuData double_imu_buffers[2] = {0};
+static volatile int active_buffer = 0;
+
+static void update_imu_c_state(const ImuData* new_data) {
+    int inactive = 1 - active_buffer;
+    double_imu_buffers[inactive] = *new_data;
+    active_buffer = inactive;
+}
+
+static const ImuData* get_current_imu_data(void) { return &double_imu_buffers[active_buffer]; }
+
+/** Pushes a Vector3f as a Lua table with both named and indexed access. */
+static void push_vector(lua_State* L, const FripuckProtocol_Sensors_Vector3f_t* v) {
+    if (v == NULL) {
+        lua_pushnil(L);
+        return;
+    }
+
+    lua_createtable(L, 3, 3);
+
+    lua_pushnumber(L, v->x);
+    lua_setfield(L, -2, "x");
+    lua_pushnumber(L, v->y);
+    lua_setfield(L, -2, "y");
+    lua_pushnumber(L, v->z);
+    lua_setfield(L, -2, "z");
+
+    lua_pushnumber(L, v->x);
+    lua_rawseti(L, -2, 1);
+    lua_pushnumber(L, v->y);
+    lua_rawseti(L, -2, 2);
+    lua_pushnumber(L, v->z);
+    lua_rawseti(L, -2, 3);
+}
+
+static int l_imu_index(lua_State* L) {
+    (void)luaL_checkudata(L, 1, "ImuData");
+    const char* key = luaL_checkstring(L, 2);
+    const ImuData* d = get_current_imu_data();
+
+    if (strcmp(key, "acc") == 0 || strcmp(key, "accelerometer") == 0) {
+        push_vector(L, &d->accelerometer);
+        return 1;
+    }
+    if (strcmp(key, "gyro") == 0 || strcmp(key, "gyroscope") == 0) {
+        push_vector(L, &d->gyroscope);
+        return 1;
+    }
+    if (strcmp(key, "mag") == 0 || strcmp(key, "magnetometer") == 0) {
+        push_vector(L, &d->magnetometer);
+        return 1;
+    }
+    if (strcmp(key, "temperature") == 0 || strcmp(key, "temp") == 0) {
+        lua_pushnumber(L, d->temperature);
+        return 1;
+    }
+    if (strcmp(key, "timestamp") == 0) {
+        lua_pushinteger(L, d->timestamp_offset);
+        return 1;
+    }
+
+    ESP_LOGW(TAG, "Lua called unknown key: %s", key);
+    return 0;
+}
+
+static const luaL_Reg imu_mt[] = {{"__index", l_imu_index}, {NULL, NULL}};
+
+static int imu_data_ref = LUA_NOREF;
+static int imu_lua_func_ref = LUA_NOREF;
+
+void imu_type_init(lua_State* L) {
+    luaL_newmetatable(L, "ImuData");
+    luaL_register(L, NULL, imu_mt);
+    lua_pop(L, 1);
+
+    ImuData* imu = (ImuData*)lua_newuserdata(L, sizeof(ImuData));
+    memset(imu, 0, sizeof(*imu));
+    luaL_getmetatable(L, "ImuData");
+    lua_setmetatable(L, -2);
+    imu_data_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    ESP_LOGI(TAG, "Created ImuData in the lua registry.");
+}
+
+int push_imu_data(lua_State* L) {
+    if (imu_data_ref == LUA_NOREF) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_rawgeti(L, LUA_REGISTRYINDEX, imu_data_ref);
+    return 1;
+}
+
+int register_imu_hook(lua_State* L, int narg) {
+    if (lua_type(L, narg) == LUA_TNIL) {
+        if (imu_lua_func_ref != LUA_NOREF) {
+            luaL_unref(L, LUA_REGISTRYINDEX, imu_lua_func_ref);
+            imu_lua_func_ref = LUA_NOREF;
+        }
+        ESP_LOGI(TAG, "Unregistered IMU hook.");
+        return 0;
+    }
+
+    if (lua_type(L, narg) != LUA_TFUNCTION) return 1;
+
+    lua_pushvalue(L, narg);
+    if (imu_lua_func_ref != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, imu_lua_func_ref);
+    imu_lua_func_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    ESP_LOGI(TAG, "Registered IMU hook.");
+    return 0;
+}
+
+extern QueueHandle_t lua_event_queue;
+
+void trigger_imu_hook(const ImuData* new_value) {
+    update_imu_c_state(new_value);
+
+    if (lua_event_queue == NULL) return;
+
+    lua_event_t evt = {.type = HOOK_TELEMETRY_IMU};
+    xQueueSend(lua_event_queue, &evt, 0);
+}
+
+void execute_imu_hook(lua_State* L) {
+    if (imu_data_ref != LUA_NOREF) {
+        lua_rawgeti(L, LUA_REGISTRYINDEX, imu_data_ref);
+        ImuData* vm_imu = (ImuData*)lua_touserdata(L, -1);
+        *vm_imu = *get_current_imu_data();
+        lua_pop(L, 1);
+    }
+
+    if (imu_lua_func_ref == LUA_NOREF) return;
+
+    lua_rawgeti(L, LUA_REGISTRYINDEX, imu_lua_func_ref);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, imu_data_ref);
+
+    if (lua_pcall(L, 1, 0, 0) != 0) {
+        ESP_LOGE(TAG, "Error executing IMU hook: %s", lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+}

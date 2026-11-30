@@ -70,6 +70,12 @@ void trigger_tof_hook(const FripuckProtocol_Sensors_TofData_t* new_value) {
     xQueueSend(lua_event_queue, &evt, 0);
 }
 
+int push_tof_data(lua_State* L) {
+    // Plain number: `local d = robot.tof` is what a script expects to act on.
+    lua_pushinteger(L, get_current_tof_data()->distance);
+    return 1;
+}
+
 void execute_tof_hook(lua_State* L) {
     if (tof_lua_func_ref == LUA_NOREF) return;  // don't execute if no function was saved
 

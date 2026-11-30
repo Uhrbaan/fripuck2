@@ -11,6 +11,8 @@
 #include "luavm/selector.h"
 #include "luavm/tof.h"
 #include "luavm/ground.h"
+#include "luavm/proximity.h"
+#include "luavm/imu.h"
 #include "luavm/encoder.h"
 
 extern QueueHandle_t spi_to_udp_queue;
@@ -76,16 +78,22 @@ void sensor_receiver_task(void* arguments) {
                 trigger_tof_hook(tof_data);
             }
 
-            // Log proximity
+            // Proximity (all eight sensors in one struct)
             FripuckProtocol_Sensors_ProximityData_vec_t prox_vec = FripuckProtocol_Sensors_SensorBatch_proximity(batch);
             size_t prox_count = FripuckProtocol_Sensors_ProximityData_vec_len(prox_vec);
             if (prox_vec != NULL && prox_count > 0) {
+                FripuckProtocol_Sensors_ProximityData_struct_t prox_data =
+                    FripuckProtocol_Sensors_ProximityData_vec_at(prox_vec, prox_count - 1);
+                trigger_proximity_hook(prox_data);
             }
 
-            // Log IMU
+            // IMU
             FripuckProtocol_Sensors_ImuData_vec_t imu_vec = FripuckProtocol_Sensors_SensorBatch_imu(batch);
             size_t imu_count = FripuckProtocol_Sensors_ImuData_vec_len(imu_vec);
             if (imu_vec != NULL && imu_count > 0) {
+                FripuckProtocol_Sensors_ImuData_struct_t imu_data =
+                    FripuckProtocol_Sensors_ImuData_vec_at(imu_vec, imu_count - 1);
+                trigger_imu_hook(imu_data);
             }
 
             FripuckProtocol_Sensors_GroundData_vec_t ground_vec = FripuckProtocol_Sensors_SensorBatch_ground(batch);

@@ -10,6 +10,8 @@
 #include "tof.h"
 #include "selector.h"
 #include "encoder.h"
+#include "proximity.h"
+#include "imu.h"
 #include "custom.h"
 
 #include "commands/notify.h"
@@ -110,6 +112,8 @@ void lua_vm(void* argument) {
     // Initialize types
     ground_type_init(L);
     encoder_type_init(L);
+    proximity_type_init(L);
+    imu_type_init(L);
     custom_type_init(L);
     ESP_LOGI(TAG, "Initialized lua ground-related types.");
 
@@ -169,6 +173,7 @@ void lua_vm(void* argument) {
         while (xQueueReceive(lua_event_queue, &event, 0) == pdTRUE) {
             switch (event.type) {
                 case HOOK_TELEMETRY_PROXIMITY:
+                    execute_proximity_hook(L);
                     break;
                 case HOOK_TELEMETRY_GROUND:
                     execute_ground_hook(L);
@@ -184,8 +189,9 @@ void lua_vm(void* argument) {
                 case HOOK_TELEMETRY_SELECTOR:
                     execute_selector_hook(L);
                     break;
-                // case HOOK_TELEMETRY_IMU:
-                //     break;
+                case HOOK_TELEMETRY_IMU:
+                    execute_imu_hook(L);
+                    break;
                 // case HOOK_TELEMETRY_VOLUME:
                 //     break;
                 // case HOOK_COMMAND_CUSTOM:
@@ -197,7 +203,9 @@ void lua_vm(void* argument) {
                 //     //     }
                 //     break;
                 default:
-                    ESP_LOGI(TAG, "Event type %d is not supported.", event.type);
+                    // Events for sensors that are not wired yet (volume, commands) are
+                    // ignored silently: they arrive at up to 100 Hz.
+                    break;
             }
         }
 

@@ -3,7 +3,7 @@
 #include "uart/uart.h"
 #include "network/udp.h"
 #include "network/wifi.h"
-#include "esp_littlefs.h"
+#include "fs/storage.h"
 
 #include "driver/uart.h"
 #include "esp_err.h"
@@ -29,25 +29,9 @@ void app_main(void) {
     }
     ESP_ERROR_CHECK(ret);
 
-    // Initialize file system
-    esp_vfs_littlefs_conf_t conf = {
-        .base_path = "/lfs",
-        .partition_label = "storage",    // Must match your partitions.csv Name
-        .format_if_mount_failed = true,  // Crucial for the very first boot
-        .dont_mount = false,
-    };
-
-    esp_err_t lfs_err = esp_vfs_littlefs_register(&conf);
-    if (lfs_err != ESP_OK) {
-        if (lfs_err == ESP_FAIL) {
-            ESP_LOGE(TAG, "Failed to mount or format filesystem");
-        } else if (lfs_err == ESP_ERR_NOT_FOUND) {
-            ESP_LOGE(TAG, "Failed to find LittleFS partition");
-        } else {
-            ESP_LOGE(TAG, "Failed to initialize LittleFS (%s)", esp_err_to_name(lfs_err));
-        }
-    } else {
-        ESP_LOGI(TAG, "LittleFS mounted successfully to /lfs");
+    // Initialize file system: user files live on LittleFS under /lfs.
+    if (storage_init() != ESP_OK) {
+        ESP_LOGE(TAG, "No filesystem: uploads and Lua scripts will not work.");
     }
 
     // SPI communication

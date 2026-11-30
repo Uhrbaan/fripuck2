@@ -15,7 +15,7 @@
 #include "uart/uart.h"
 #include "notify.h"
 #include "luavm/lua_check.h"
-#include "slots.h"
+#include "fs/slots.h"
 #include <stdbool.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -170,7 +170,7 @@ static void handle_file_transfer(FripuckProtocol_Commands_FileTransfer_table_t f
     char filepath[64];
     if (slot >= 0 && slot < SLOT_COUNT) {
         // Ensure the slot directory exists (LittleFS does not create directories on write).
-        char dirpath[16];
+        char dirpath[32];
         slot_directory((uint8_t)slot, dirpath, sizeof(dirpath));
         mkdir(dirpath, 0777);  // Fails harmlessly if the directory already exists.
 

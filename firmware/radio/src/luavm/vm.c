@@ -13,7 +13,7 @@
 #include "custom.h"
 
 #include "commands/notify.h"
-#include "slots.h"
+#include "fs/slots.h"
 
 #define LUA_EVENT_POOL_SIZE 10
 

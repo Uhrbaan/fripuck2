@@ -149,10 +149,12 @@ class PeripheralMixin:
                 print(f"Warning: no answer from the robot for '{remote_filename}' (timeout)")
                 return None
             if answer.code == _c.ErrorCode.Unchanged:
+                self.last_notification = answer
                 return answer  # same content already stored: no transfer at all
             if answer.code != _c.ErrorCode.NeedContent:
                 # Bad name, storage full, ... The robot told us it will refuse the
                 # file: do not waste a transfer on the content.
+                self.last_notification = answer
                 return answer
 
         self._send_file_transfer(remote_filename, file_content, selector_slot, digest)
@@ -173,6 +175,10 @@ class PeripheralMixin:
             late = self.wait_notification(timeout=0.2, accept=None)
             if late is not None and late.code not in (_c.ErrorCode.None_,):
                 note = late
+        # last_notification was set by the receive thread for every notification,
+        # so after a probe + content exchange it would still hold the probe's
+        # "need content". Publish what this upload actually ended with.
+        self.last_notification = note
         return note
 
     def _send_file_transfer(self, filename, content, selector_slot, digest):

@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include "esp_log.h"
@@ -23,11 +24,12 @@ void custom_type_init(lua_State* L) {
     }
 }
 
-static lua_State* L = NULL;
+/** The state saved by the last register_custom_hook() call: hooks run on the VM task. */
+static lua_State* vm_state = NULL;
 
 int register_custom_hook(lua_State* Lstate, int narg) {
-    L = Lstate;
-    const char* hook_name = luaL_checkstring(L, 1);
+    vm_state = Lstate;
+    const char* hook_name = luaL_checkstring(Lstate, 1);
     char* colon = strchr(hook_name, ':');
 
     if (colon == NULL || colon[1] == '\0') {
@@ -38,10 +40,10 @@ int register_custom_hook(lua_State* Lstate, int narg) {
     const char* topic = &colon[1];
 
     // Unregister logic
-    if (lua_type(L, narg) == LUA_TNIL) {
+    if (lua_type(Lstate, narg) == LUA_TNIL) {
         for (int i = 0; i < MAX_CUSTOM_HOOKS; i++) {
             if (topic_function_pairs[i].topic != NULL && strcmp(topic_function_pairs[i].topic, topic) == 0) {
-                luaL_unref(L, LUA_REGISTRYINDEX, topic_function_pairs[i].lua_func_ref);
+                luaL_unref(Lstate, LUA_REGISTRYINDEX, topic_function_pairs[i].lua_func_ref);
                 topic_function_pairs[i].lua_func_ref = LUA_NOREF;
 
                 free(topic_function_pairs[i].topic);
@@ -55,7 +57,7 @@ int register_custom_hook(lua_State* Lstate, int narg) {
         return 0;
     }
 
-    if (lua_type(L, narg) != LUA_TFUNCTION) {
+    if (lua_type(Lstate, narg) != LUA_TFUNCTION) {
         ESP_LOGE(TAG, "Provided argument is not a function, nor nil.");
         return 1;
     }
@@ -66,7 +68,7 @@ int register_custom_hook(lua_State* Lstate, int narg) {
             if (topic_function_pairs[i].topic != NULL && strcmp(topic_function_pairs[i].topic, topic) == 0) {
                 // Topic already exists, let's reuse this slot (overwrite)
                 empty_slot = i;
-                luaL_unref(L, LUA_REGISTRYINDEX, topic_function_pairs[i].lua_func_ref);  // unref old func
+                luaL_unref(Lstate, LUA_REGISTRYINDEX, topic_function_pairs[i].lua_func_ref);  // unref old func
                 break;
             }
         } else if (empty_slot == -1) {
@@ -89,8 +91,8 @@ int register_custom_hook(lua_State* Lstate, int narg) {
             topic_function_pairs[i].topic = p;
         }
 
-        lua_pushvalue(L, narg);
-        topic_function_pairs[i].lua_func_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+        lua_pushvalue(Lstate, narg);
+        topic_function_pairs[i].lua_func_ref = luaL_ref(Lstate, LUA_REGISTRYINDEX);
         ESP_LOGI(TAG, "Successfully registered custom:%s !", topic);
         return 0;
     }
@@ -104,22 +106,32 @@ static char payload_buffer[2 * 512];
 static size_t payload_buffer_index = 0;
 
 void trigger_custom_hook(const char* topic, const char* payload, size_t payload_length) {
+    // Hooks run on the VM task, but the state is only known from the last
+    // registration: nothing to call before the first robot.on("custom:...") .
+    lua_State* L = vm_state;
+    if (L == NULL) return;
+
+    bool called = false;
     for (int i = 0; i < MAX_CUSTOM_HOOKS; i++) {
         if (topic_function_pairs[i].topic != NULL && topic_function_pairs[i].lua_func_ref != LUA_NOREF &&
             strcmp(topic_function_pairs[i].topic, topic) == 0) {
             if (payload != NULL && payload_length > 0) {
-                // If there is space left,
-
-                lua_event_t event = {.type = HOOK_COMMAND_CUSTOM};
-
                 lua_rawgeti(L, LUA_REGISTRYINDEX, topic_function_pairs[i].lua_func_ref);
                 lua_pushlstring(L, payload, payload_length);
-                if (lua_pcall(L, 1, 0, 0) != 0) {
-                    ESP_LOGE(TAG, "Error executing ground hook: %s\n", lua_tostring(L, -1));
-                    lua_pop(L, 1);  // Pop error message
-                }
+
+                // The context includes the topic so two broken custom hooks
+                // are reported separately.
+                char context[48];
+                snprintf(context, sizeof(context), "hook custom:%s", topic);
+                lua_vm_call(L, 1, context);
+                called = true;
             }
         }
     }
-    ESP_LOGE(TAG, "Could not find a hook for the topic %s.", topic);
+
+    // Only complain when nothing matched: this function is otherwise called for
+    // every custom command, including the ones a script did subscribe to.
+    if (!called) {
+        ESP_LOGE(TAG, "Could not find a hook for the topic %s.", topic);
+    }
 }

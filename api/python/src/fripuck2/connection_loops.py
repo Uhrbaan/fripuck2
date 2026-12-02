@@ -65,6 +65,7 @@ class ConnectionLoops:
             try:
                 # This blocks for up to 1 second
                 data, addr = self.udp_sock.recvfrom(1500)
+                self._count_rx("udp", len(data))
 
                 # handle data
                 ip = addr[0]
@@ -94,6 +95,7 @@ class ConnectionLoops:
                     data = sock.recv(4096)
                     if not data:
                         raise Exception("Data is empty.")
+                    self._count_rx("tcp", len(data))
 
                     # TCP is a stream: a recv() can hold half a frame or several
                     # frames. Buffer the bytes and hand out complete ones only.

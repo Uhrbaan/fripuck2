@@ -143,11 +143,17 @@ class Robot(TransportMixin, ProtocolMixin, MotionMixin, LedMixin, PeripheralMixi
         self._notification_condition = Condition()
 
         # Lua VM output (print + runtime errors), redirected over TCP. Lines are
-        # kept as a scrollback; they are printed on stdout unless log_lua is off.
-        self._console_condition = Condition()
+        # kept as a scrollback; they are printed on stdout unless log_lua is off.        self._console_condition = Condition()
         self._console_listeners = []
         self.console_lines = []
         self.console_size = 200
+
+        # Sensor-packet de-duplication: the robot broadcasts on its /24, so a
+        # host with two interfaces on that network (Wi-Fi and a bridge, say) gets
+        # every batch twice. Repeats are dropped and counted here.
+        self._last_sensor_datagram = None
+        self._last_sensor_identity = None
+        self._duplicate_batches = 0
         self.lua_logs = lua_logs if log_lua is None else log_lua
 
         # True while the TCP connection to the robot is up. Set to False until

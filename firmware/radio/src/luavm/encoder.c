@@ -188,8 +188,5 @@ void execute_encoder_hook(lua_State* L) {
     lua_rawgeti(L, LUA_REGISTRYINDEX, encoder_lua_func_ref);  // push the function to the stack
     lua_rawgeti(L, LUA_REGISTRYINDEX, encoder_data_ref);      // push the argument, the encoder data, to the stack
 
-    if (lua_pcall(L, 1, 0, 0) != 0) {
-        ESP_LOGE(TAG, "Error executing encoder hook: %s\n", lua_tostring(L, -1));
-        lua_pop(L, 1);  // Pop error message
-    }
+    lua_vm_call(L, 1, "hook telemetry:encoder");
 }

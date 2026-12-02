@@ -97,5 +97,42 @@ If students have access to a REPL over the wifi on their laptop, it can simplify
 However, it poses some problems when managing the order of events.
 The idea would be to have a queue of instructions, and before running the next `update()` loop, these instructions are executed.
 
+## Script output
+
+Scripts run on the robot, which has no terminal attached: the VM redirects its
+output to the host over the same TCP link that carries commands.
+
+- `print(...)` in `init()`, `update()` or any hook is sent as one line per call.
+- A runtime error (`init.lua:42: attempt to index a nil value`) is sent as one
+  line tagged as an error, so the line and file of the mistake survive the trip.
+
+On the laptop, both are printed as if the script ran locally, as soon as the
+script runs: nothing has to be configured. That printing can be turned off, and
+the lines can also be collected or handled by your own code:
+
+```python
+robot.log_lua = False                   # stop echoing print() to the terminal
+robot.set_lua_logs(False)               # the same, as a method
+Robot("192.168.2.214", lua_logs=False)  # ... or from the start
+
+@robot.on_console                       # callback(stream, line); stream is 0 (out) or 1 (err)
+def show(stream, line):
+    print("ROBOT:", line)
+
+robot.console()                         # last 20 lines
+robot.wait_console(2.0, contains="ready")
+```
+
+Notes on the limits, which are enforced on the robot:
+
+- Output is line-buffered: `print("a" .. b)` costs one packet, and a line longer
+  than 180 characters is cut into several lines.
+- At most 50 lines per second are sent. Beyond that the extra lines are dropped,
+  with a warning logged on the robot. A hook that prints on every sample can
+  reach this limit easily: print on state changes, not on every call.
+- Errors from the same place (`update()`, a given hook) are reported three times
+  in a row before the VM stays quiet, so a broken `update()` does not flood the
+  link 20 times a second.
+
 ## Limitations
 Since lua won't have great performance (except for latency), I don't think it makes much sense to make the entire sensor history that gets sent over SPI to the laptop. 

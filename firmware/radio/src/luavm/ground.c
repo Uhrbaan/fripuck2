@@ -212,8 +212,5 @@ void execute_ground_hook(lua_State* L) {
     lua_rawgeti(L, LUA_REGISTRYINDEX, ground_lua_func_ref);  // push the function to the stack
     lua_rawgeti(L, LUA_REGISTRYINDEX, ground_data_ref);      // push the argument, the vm_ground data, to the stack
 
-    if (lua_pcall(L, 1, 0, 0) != 0) {
-        ESP_LOGE(TAG, "Error executing vm_ground hook: %s\n", lua_tostring(L, -1));
-        lua_pop(L, 1);  // Pop error message
-    }
+    lua_vm_call(L, 1, "hook telemetry:ground");
 }

@@ -57,6 +57,7 @@ class TransportMixin:
         self._send_tcp = manager.register_ip(
             self.ip, self._receive_packet, on_connect=self._set_connected
         )
+        self._manager = manager  # for link statistics, see throughput()
 
     def _set_connected(self, connected: bool):
         """Called by the connection manager when the TCP link goes up or down."""
@@ -97,13 +98,29 @@ class TransportMixin:
     def _parse_sensor_batch(self, data: bytes):
         batch = sensors.SensorBatch.GetRootAsSensorBatch(data, 0)
         base_timestamp = batch.BaseTimestamp()
+
+        # The same batch can be delivered more than once: the device broadcasts
+        # on its /24 (a host receives it twice when several interfaces sit on
+        # that network, e.g. Wi-Fi plus a bridge) and multicast duplicates are
+        # possible too. A batch carries a fixed set of samples with their own
+        # timestamps, so its identity is (base timestamp, sample count, audio).
+        # Dropping the repeat keeps the receive rate honest: without this, ToF
+        # and proximity looked like they ran at double their real rate.
+        identity = (base_timestamp, batch.TofLength(), batch.ProximityLength(),
+                    batch.ImuLength(), batch.GroundLength(), batch.EncoderLength(),
+                    batch.AudioMetadataLength())
+        if data == self._last_sensor_datagram or identity == self._last_sensor_identity:
+            self._duplicate_batches += 1
+            return
+        self._last_sensor_datagram = data
+        self._last_sensor_identity = identity
+
         self.tof._parse(base_timestamp, batch)
         self.prox._parse(base_timestamp, batch)
         self.imu._parse(base_timestamp, batch)
         self.ground._parse(base_timestamp, batch)
         self.encoders._parse(base_timestamp, batch)
         self.audio._parse(base_timestamp, batch)
-        pass 
 
     def _parse_command_batch(self, data: bytes):
         """Decodes a batch sent by the robot.
@@ -227,6 +244,31 @@ class TransportMixin:
                 self._notification_condition.wait(remaining)
 
     # ------------------------------------------------------------------ console
+
+    def throughput(self):
+        """Returns what the robot link has carried since :meth:`reset_throughput`.
+
+        Measures the bytes that actually arrived (UDP sensor batches and TCP
+        notifications/Lua output), so it reflects the wire load of the modules
+        currently enabled::
+
+            robot.reset_throughput()
+            time.sleep(3)
+            stats = robot.throughput()
+            print(stats["total"]["kbit_s"], "kbit/s")
+
+        The dictionary is described in :meth:`ConnectionManager.get_stats`.
+        Returns ``None`` when the robot was never connected (statistics live in
+        the connection manager).
+        """
+        manager = getattr(self, "_manager", None)
+        return manager.get_stats() if manager is not None else None
+
+    def reset_throughput(self):
+        """Starts a new throughput measurement window (see :meth:`throughput`)."""
+        manager = getattr(self, "_manager", None)
+        if manager is not None:
+            manager.reset_stats()
 
     # Lua output state. `lua_logs` is held in a plain attribute with its plain
     # bool name, because user code is likely to read `robot.lua_logs`; `log_lua`

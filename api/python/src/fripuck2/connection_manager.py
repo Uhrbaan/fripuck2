@@ -8,6 +8,7 @@ import queue
 import selectors
 import socket
 import threading
+import time
 from collections.abc import Callable
 
 from .connection_loops import ConnectionLoops
@@ -29,6 +30,14 @@ class ConnectionManager(ConnectionLoops):
         # ip -> bytes received but not yet forming a complete frame (TCP is a stream)
         self.tcp_buffers: dict[str, bytearray] = {}
         self.reconnect_queue = queue.Queue()
+
+        # Bandwidth accounting, shared by both receive loops. Counts every byte
+        # that arrives on a socket, before or after parsing, so it measures the
+        # link itself. See get_stats()/reset_stats().
+        self.stats_lock = threading.Lock()
+        self.rx_bytes = {"udp": 0, "tcp": 0}
+        self.rx_datagrams = {"udp": 0, "tcp": 0}
+        self.stats_since = time.monotonic()
 
         # Set up the shared UDP socket
         self.udp_ip = "0.0.0.0"
@@ -95,6 +104,54 @@ class ConnectionManager(ConnectionLoops):
             print(f"Failed to send data to {ip}: {e}")
             self._unregister(ip, sock)
             return False
+
+    def _count_rx(self, transport: str, nbytes: int):
+        """Records bytes received on one transport, for get_stats()."""
+        with self.stats_lock:
+            self.rx_bytes[transport] += nbytes
+            self.rx_datagrams[transport] += 1
+
+    def reset_stats(self):
+        """Zeroes the receive counters and restarts the throughput window."""
+        with self.stats_lock:
+            self.rx_bytes = {"udp": 0, "tcp": 0}
+            self.rx_datagrams = {"udp": 0, "tcp": 0}
+            self.stats_since = time.monotonic()
+
+    def get_stats(self) -> dict:
+        """Returns what the robot link has carried since the last reset.
+
+        All byte counts are the bytes that arrived (from the robot to this host),
+        measured with no extra traffic. ``elapsed`` is measured to the moment of
+        the call, so the rates are averages over that window::
+
+            {
+              "elapsed": 3.02,                      # s
+              "udp":     {"bytes": 24000, "packets": 451, "kB_s": 7.9, "kbit_s": 63.5},
+              "tcp":     {"bytes": 1200,  "frames": 4,   "kB_s": 0.4, "kbit_s": 3.2},
+              "total":   {"bytes": 25200, "kB_s": 8.3, "kbit_s": 66.7},
+            }
+
+        ``packets`` counts UDP datagrams and TCP frames (the TCP accounting sees
+        one ``recv``, which may hold several frames, as a single count, so it is
+        approximate). Sensor batches arrive over UDP; notifications and Lua
+        output arrive over TCP.
+        """
+        with self.stats_lock:
+            elapsed = max(time.monotonic() - self.stats_since, 1e-9)
+            udp_bytes, udp_packets = self.rx_bytes["udp"], self.rx_datagrams["udp"]
+            tcp_bytes, tcp_packets = self.rx_bytes["tcp"], self.rx_datagrams["tcp"]
+
+        def rates(nbytes):
+            return {"bytes": nbytes, "kB_s": nbytes / elapsed / 1024.0,
+                    "kbit_s": nbytes * 8 / elapsed / 1000.0}
+
+        return {
+            "elapsed": elapsed,
+            "udp": {**rates(udp_bytes), "packets": udp_packets},
+            "tcp": {**rates(tcp_bytes), "frames": tcp_packets},
+            "total": rates(udp_bytes + tcp_bytes),
+        }
 
     def _unregister(self, ip: str, sock: socket.socket):
         with self.lock:

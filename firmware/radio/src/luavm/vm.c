@@ -1,3 +1,6 @@
+#include <stdbool.h>
+#include <string.h>
+
 #include "esp_log.h"
 
 #include <lua.h>
@@ -6,6 +9,7 @@
 #include <freertos/FreeRTOS.h>
 
 #include "vm.h"
+#include "console.h"
 #include "ground.h"
 #include "tof.h"
 #include "selector.h"
@@ -32,15 +36,57 @@ static const char* TAG = "LUA";
 lua_State* L = NULL;
 static int update_func_ref = LUA_NOREF;
 
+/** Last context that reported an error, and how many times in a row. */
+static const char* last_error_context = NULL;
+static unsigned last_error_repeats = 0;
+
+/** Repeats of the same error allowed per second before the VM goes quiet on it. */
+#define LUA_ERROR_REPEATS_BEFORE_QUIET 3
+
+bool lua_vm_call(lua_State* state, int nargs, const char* context) {
+    if (lua_pcall(state, nargs, 0, 0) == 0) {
+        return true;
+    }
+
+    const char* error = lua_tostring(state, -1);
+    if (error == NULL) error = "(error object is not a string)";
+
+    // A hook firing at 100 Hz would repeat the same error 100 times a second. The
+    // first few go through (so the host sees what is wrong), then the VM stays
+    // quiet on that context. A *different* context is always reported: following
+    // calls with the same text are what would flood the link.
+    if (context != NULL && last_error_context != NULL && strcmp(context, last_error_context) == 0) {
+        last_error_repeats++;
+    } else {
+        last_error_context = context;
+        last_error_repeats = 1;
+    }
+
+    if (last_error_repeats <= LUA_ERROR_REPEATS_BEFORE_QUIET) {
+        ESP_LOGE(TAG, "Error in %s: %s", context ? context : "a Lua call", error);
+
+        // The host gets the raw message, with the script and line Lua prefixes
+        // ("init.lua:42: ..."), so Python can print it as if it ran locally.
+        char text[CONSOLE_LINE_MAX];
+        int written = snprintf(text, sizeof(text), "%s", error);
+        if (written > 0) {
+            lua_console_write(FripuckProtocol_Commands_Stream_Stderr, text, (size_t)written);
+            lua_console_flush(FripuckProtocol_Commands_Stream_Stderr);
+        }
+    } else if (last_error_repeats == LUA_ERROR_REPEATS_BEFORE_QUIET + 1) {
+        ESP_LOGW(TAG, "Error in %s keeps repeating, further errors will be silent", context ? context : "a Lua call");
+    }
+
+    lua_pop(state, 1);  // Remove error message from stack
+    return false;
+}
+
 void lua_script_init(lua_State* L) {
     lua_getglobal(L, "init");
 
     if (lua_isfunction(L, -1)) {
-        if (lua_pcall(L, 0, 0, 0) != 0) {
-            const char* error = lua_tostring(L, -1);
-            ESP_LOGE(TAG, "Error in `init()`: %s", error ? error : "(unknown)");
-            notify_printf(FripuckProtocol_Commands_ErrorCode_LuaSyntax, "init()", -1, "%s", error ? error : "error");
-            lua_pop(L, 1);  // Remove error message from stack
+        if (!lua_vm_call(L, 0, "init()")) {
+            notify_printf(FripuckProtocol_Commands_ErrorCode_LuaSyntax, "init()", -1, "%s", "runtime error in init()");
         }
     } else {
         lua_pop(L, 1);
@@ -71,17 +117,14 @@ void lua_script_update(lua_State* L, float dt) {
     lua_pushnumber(L, dt);
 
     // Call update(dt)
-    if (lua_pcall(L, 1, 0, 0) != 0) {
-        // A broken update() would otherwise spam the console 20 times per second.
+    if (!lua_vm_call(L, 1, "update()")) {
+        // The error itself already reached the host as an Stderr line; the
+        // Notification is what upload_file()/wait_notification() look for.
         static bool update_error_reported = false;
-        const char* error = lua_tostring(L, -1);
         if (!update_error_reported) {
-            ESP_LOGE(TAG, "Error in `update()`: %s (further errors will be silent)", error ? error : "(unknown)");
-            notify_printf(FripuckProtocol_Commands_ErrorCode_LuaSyntax, "update()", -1, "%s",
-                          error ? error : "error");
+            notify_printf(FripuckProtocol_Commands_ErrorCode_LuaSyntax, "update()", -1, "%s", "runtime error in update()");
             update_error_reported = true;
         }
-        lua_pop(L, 1);
     }
 }
 
@@ -102,6 +145,9 @@ void lua_vm(void* argument) {
     ESP_LOGI(TAG, "Initialized lua state.");
     luaL_openlibs(L);
     ESP_LOGI(TAG, "Loaded default lua libraries.");
+    // From here on, print() and runtime errors go to the host over TCP instead of
+    // the ESP console.
+    lua_console_install(L);
 
     // lua_getglobal(L, "package");
     // lua_pushstring(L, "/lfs/?.lua;/lfs/?/init.lua");
@@ -137,22 +183,27 @@ void lua_vm(void* argument) {
     ESP_LOGI(TAG, "Booting selector slot %u -> %s", (unsigned)current_slot, boot_script);
 
     // Attempt to load the slot's init.lua
-    if (luaL_loadfile(L, boot_script) != 0 || lua_pcall(L, 0, 0, 0) != 0) {
+    int load_ret = luaL_loadfile(L, boot_script);
+    if (load_ret == 0) lua_vm_call(L, 0, boot_script);
+    if (load_ret != 0) {
         const char* error = lua_tostring(L, -1);
         ESP_LOGW(TAG, "Failed to load %s: %s. Falling back to default.", boot_script, error ? error : "(unknown)");
         // Tell the host why its script did not run (syntax error or runtime error).
+        // The full message also goes to the console as an Stderr line.
+        if (error != NULL) lua_console_write(FripuckProtocol_Commands_Stream_Stderr, error, strlen(error));
+        lua_console_flush(FripuckProtocol_Commands_Stream_Stderr);
         notify_printf(FripuckProtocol_Commands_ErrorCode_LuaSyntax, "init.lua", current_slot, "%s",
                       error ? error : "script failed to load");
         lua_pop(L, 1);
 
         // Optional fallback
         if (luaL_loadfile(L, "/lfs/default.lua") == 0) {
-            lua_pcall(L, 0, 0, 0);
+            lua_vm_call(L, 0, "default.lua");
         } else {
             ESP_LOGE(TAG, "Failed to load any lua script. Loading buffer.");
             if (luaL_loadbuffer(L, (const char*)src_luavm_example_script_lua, src_luavm_example_script_lua_len,
                                 "script") == 0) {
-                lua_pcall(L, 0, 0, 0);
+                lua_vm_call(L, 0, "example script");
             } else {
                 ESP_LOGE(TAG, "Error loading script: %s. Exiting Lua VM.", lua_tostring(L, -1));
                 vTaskDelete(NULL);

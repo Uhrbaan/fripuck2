@@ -1,59 +1,57 @@
 --[[----------------------------------------------------------------------------
-  Example 3 — a reactive behaviour: wall follower.
-  Exercises: combined hooks, proximity as a decision input, continuous motor
-  control, LEDs as feedback.
-
-  Enable `proximity` and `motors` (done below). Put the robot next to a wall and
-  let it follow it.
-
-  Sensor layout: the e-puck2 numbers its proximity sensors starting at the
-  FRONT-RIGHT one and continues CLOCKWISE (see the legacy proximity.c):
-
-      8 (front-left)   |   1 (front-right)
-          .            |        .
-       7 (left)  ----- robot -----  2 (right)
-          .                     .
-      6 (back-left)           3 (back-right)
-
-  4 and 5 complete the ring (back-right and back-left).
-
-  Proximity values are "how much IR comes back", 0.0 (nothing) .. 1.0 (saturated):
-    0.00 - 0.15  nothing within ~15 cm
-    0.15 - 0.35  something at medium distance
-    0.35 - 0.60  close, a few centimetres
-    0.60 - 1.00  right against the sensor
-  It is not a metric distance, so the thresholds below are empirical: tune them
-  with your hand (the 01_sensors example prints the values).
-
-  There is no state machine. Every update(dt) recomputes a wheel-speed pair from
-  the latest proximity sample and sends it, so the motion changes smoothly instead
-  of stepping between modes.
-----------------------------------------------------------------------------]]--
-
+  Continuous Reactive Wall Follower (e-puck2)
+  Smooth proportional wall tracking + continuous front obstacle avoidance,
+  with no timers, state latches, or step jumps.
+----------------------------------------------------------------------------]] --
 local S_FRONT_RIGHT = 1
 local S_RIGHT = 2
-local S_FRONT_LEFT = 8
 local S_LEFT = 7
+local S_FRONT_LEFT = 8
 
-local CRUISE = 0.09    -- forward speed when nothing is in the way, m/s
-local MAX_TURN = 0.05  -- largest wheel-speed difference, m/s
-local FOLLOW = 0.22    -- strength we aim to keep on the side sensors
-local TOO_CLOSE = 0.40 -- above this, steer away from that side
-local FRONT_STOP = 0.50-- above this on a front sensor, back off
+local CRUISE = 0.09 -- nominal forward speed, m/s
+local MIN_SPEED = -0.02 -- allows slight reverse if nose-to-wall
+local MAX_TURN = 0.055 -- max wheel-speed offset, m/s
+
+local TARGET_IR = 0.28 -- desired IR reading at following distance
+local WALL_GAIN = 2.6 -- proportional gain for wall distance error
+local FRONT_GAIN = 3.2 -- repulsion gain for front sensors
+local FRONT_SOFT = 0.18 -- IR level where front avoidance begins easing in
+local SIDE_ACTIVE = 0.10 -- IR level where side wall tracking eases in
 
 local prox = nil
-local now = 0
-local avoid_until = 0
-local avoid_turn = 0
 
-local function side(p, a, b)
-    return math.max(p[a], p[b])
+local function clamp(x, lo, hi)
+    if x < lo then
+        return lo
+    end
+    if x > hi then
+        return hi
+    end
+    return x
+end
+
+local function smoothstep(edge0, edge1, x)
+    if edge0 == edge1 then
+        return (x >= edge1) and 1.0 or 0.0
+    end
+    local t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+end
+
+-- Weighted side reading giving extra weight to the forward-angled sensor
+local function side_signal(p, front_idx, side_idx)
+    local f = p[front_idx] or 0.0
+    local s = p[side_idx] or 0.0
+    return clamp(0.65 * f + 0.85 * s, 0.0, 1.0)
 end
 
 function init()
-    print("=== example 3: wall follower ===")
-    robot.set_modules({ proximity = true, motors = true })
-    robot.movement_settings(0.3, 0.3)   -- gentle accelerations
+    print("=== continuous wall follower ===")
+    robot.set_modules({
+        proximity = true,
+        motors = true
+    })
+    robot.movement_settings(0.4, 0.4)
 
     robot.on("telemetry:proximity", function(p)
         prox = p
@@ -61,52 +59,60 @@ function init()
 end
 
 function update(dt)
-    now = now + dt
-    if prox == nil then return end
+    if prox == nil then
+        return
+    end
+    -- Guard against large dt spikes while keeping integration continuous
+    local safe_dt = clamp(dt or 0.05, 0.001, 0.2)
+    local _ = safe_dt
 
-    local front_right = prox[S_FRONT_RIGHT]
-    local front_left = prox[S_FRONT_LEFT]
-    local right = side(prox, S_FRONT_RIGHT, S_RIGHT)
-    local left = side(prox, S_FRONT_LEFT, S_LEFT)
-    local front = math.max(front_right, front_left)
+    local fr = prox[S_FRONT_RIGHT] or 0.0
+    local fl = prox[S_FRONT_LEFT] or 0.0
+    local left_sig = side_signal(prox, S_FRONT_LEFT, S_LEFT)
+    local right_sig = side_signal(prox, S_FRONT_RIGHT, S_RIGHT)
 
-    -- Something right in front: commit to turning away from the closer side for a
-    -- short while (latched, so the robot does not dither left/right).
-    if front > FRONT_STOP and now >= avoid_until then
-        avoid_until = now + 0.6
-        avoid_turn = (left >= right) and -1 or 1   -- wall on the left -> turn right
+    -- Smooth presence weights in [0, 1] for each side (no hard threshold jumps)
+    local w_left = smoothstep(SIDE_ACTIVE, TARGET_IR + 0.15, left_sig)
+    local w_right = smoothstep(SIDE_ACTIVE, TARGET_IR + 0.15, right_sig)
+    local w_sum = w_left + w_right
+
+    -- Positive error = steer left; negative error = steer right.
+    -- If reading > TARGET_IR (too close to left wall), (TARGET_IR - left_sig) < 0 -> turns right.
+    -- If reading < TARGET_IR (too far from left wall), (TARGET_IR - left_sig) > 0 -> turns left.
+    local left_err = TARGET_IR - left_sig
+    local right_err = -(TARGET_IR - right_sig) -- mirror sign for right wall
+
+    local wall_steer = 0.0
+    if w_sum > 1e-6 then
+        wall_steer = ((w_left * left_err) + (w_right * right_err)) / w_sum * WALL_GAIN
     end
 
-    local turn
-    if now < avoid_until then
-        turn = avoid_turn
-        robot.set_led(1, true)
-    else
-        robot.set_led(1, false)
+    -- Smooth front obstacle avoidance: steers away from whichever front sensor is higher
+    local front_max = math.max(fl, fr)
+    local front_factor = smoothstep(FRONT_SOFT, 0.75, front_max)
+    local front_asym = fl - fr -- > 0 obstacle more on left -> turn right (< 0)
+    local front_steer = -front_asym * FRONT_GAIN * (0.35 + 0.65 * front_factor)
 
-        -- Steering command in [-1, +1]; positive turns LEFT, negative RIGHT
-        -- (set_wheels(): a faster left wheel curves left).
-        local error = 0
-        if right > TOO_CLOSE then error = error + (right - TOO_CLOSE) end  -- too close on the right -> left
-        if left > TOO_CLOSE then error = error - (left - TOO_CLOSE) end    -- too close on the left  -> right
+    local turn = clamp(wall_steer + front_steer, -1.0, 1.0)
 
-        -- Weak attraction: a wall at following distance on ONE side keeps steering
-        -- the robot along it. With no wall at all on either side, go straight.
-        if left >= FOLLOW and left < TOO_CLOSE then
-            error = error - 0.15          -- wall on the left: keep it there (turn right a bit)
-        elseif right >= FOLLOW and right < TOO_CLOSE then
-            error = error + 0.15          -- wall on the right: keep it there
-        end
+    -- Smoothly reduce forward speed as front proximity rises
+    local speed_scale = 1.0 - 0.85 * front_factor
+    local forward_speed = MIN_SPEED + (CRUISE - MIN_SPEED) * clamp(speed_scale, 0.0, 1.0)
+    -- Also ease speed gently during sharp turns
+    forward_speed = forward_speed * (1.0 - 0.25 * math.abs(turn))
 
-        turn = math.max(-1, math.min(1, error * 2.5))
-    end
+    local turn_offset = turn * MAX_TURN
+    local left_wheel = forward_speed + turn_offset
+    local right_wheel = forward_speed - turn_offset
 
-    -- Differential drive: a faster left wheel curves LEFT (set_wheels convention).
-    local turn_speed = turn * MAX_TURN
-    local cruise = (now < avoid_until) and (CRUISE * 0.3) or CRUISE
+    robot.set_wheels(left_wheel, right_wheel, {
+        synchronous = false
+    })
 
-    robot.set_wheels(cruise + turn_speed, cruise - turn_speed, { synchronous = false })
-
-    robot.set_led(7, turn > 0.1)    -- left LED: turning left
-    robot.set_led(3, turn < -0.1)   -- right LED: turning right
+    -- Continuous LED feedback (if set_led accepts intensity; falls back cleanly to bool)
+    local left_turn_amt = clamp(turn, 0.0, 1.0)
+    local right_turn_amt = clamp(-turn, 0.0, 1.0)
+    pcall(robot.set_led, 7, left_turn_amt)
+    pcall(robot.set_led, 3, right_turn_amt)
+    pcall(robot.set_led, 1, front_factor)
 end

@@ -87,8 +87,5 @@ void execute_selector_hook(lua_State* L) {
     // Push the distance as a simple integer, ignoring the timestamp
     lua_pushinteger(L, current);
 
-    if (lua_pcall(L, 1, 0, 0) != 0) {
-        ESP_LOGE(TAG, "Error executing selector hook: %s\n", lua_tostring(L, -1));
-        lua_pop(L, 1);  // Pop error message
-    }
+    lua_vm_call(L, 1, "hook telemetry:selector");
 }

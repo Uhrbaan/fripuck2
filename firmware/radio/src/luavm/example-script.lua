@@ -3,24 +3,29 @@ local current_led = 1
 
 function init()
     print("Hello world, from Lua ! 🌛")
+    print("Robot object: ")
+    for key, value in pairs(robot) do
+        print(key, value)
+    end
 
-    robot.set_led("all", false)
-    robot.set_led(current_led, {255, 0, 0})
+    robot.set_modules({
+        proximity = true,
+        motors = true
+    })
+
+    robot.on("telemetry:proximity", function(p)
+        robot.set_leds({
+            [1] = p[1] > 0.5,
+            [2] = p[2] > 0.5,
+            [3] = p[3] > 0.5,
+            [4] = p[4] > 0.5,
+            [5] = p[5] > 0.5,
+            [6] = p[6] > 0.5,
+            [7] = p[7] > 0.5,
+            [8] = p[8] > 0.5
+        })
+    end)
 end
 
 function update(dt)
-    timer = timer + dt
-
-    if timer >= 0.5 then
-        timer = timer - 0.5
-
-        local next_led = (current_led % 8) + 1
-
-        robot.set_leds({
-            [current_led] = false,
-            [next_led] = {255, 0, 0}
-        })
-
-        current_led = next_led
-    end
 end

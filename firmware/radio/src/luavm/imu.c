@@ -178,8 +178,5 @@ void execute_imu_hook(lua_State* L) {
     lua_rawgeti(L, LUA_REGISTRYINDEX, imu_lua_func_ref);
     lua_rawgeti(L, LUA_REGISTRYINDEX, imu_data_ref);
 
-    if (lua_pcall(L, 1, 0, 0) != 0) {
-        ESP_LOGE(TAG, "Error executing IMU hook: %s", lua_tostring(L, -1));
-        lua_pop(L, 1);
-    }
+    lua_vm_call(L, 1, "hook telemetry:imu");
 }

@@ -43,6 +43,29 @@ class MotionMixin:
             "notify": bool(notify)
         })
 
+    @classmethod
+    def _direction_from_distance(cls, speed, distance):
+        """Returns the (speed, distance) pair that drives `distance` metres.
+
+        The firmware drives at ``|speed|`` in the direction given by the sign of
+        ``speed`` and stops after ``|distance|`` metres, *whichever* direction it
+        is going in. Without this conversion, ``move(-0.2, 0.1)`` would drive
+        forward 20 cm, because the controller only looks at ``speed`` for the
+        direction.
+
+        A negative ``distance`` means "this many metres backwards": the sign is
+        moved into the speed, keeping the positive value of ``speed`` as the
+        magnitude. This makes both spellings equivalent::
+
+            move(-0.2, 0.1) == move(0.2, -0.1) == move(0.2, 0.1, backwards)
+
+        ``inf`` (no end) is passed through unchanged.
+        """
+        speed = float(speed)
+        distance = float(distance)
+        if distance < 0:
+            return -abs(speed), abs(distance)
+        return speed, distance
     def drive(self, speed: float, distance: float = float('inf'), radius: float = float('inf'), 
               accel: float = None, decel: float = None, synchronous: bool = False, notify: bool = False):
         """Starts moving at a given speed, with no defined end by default.
@@ -79,7 +102,8 @@ class MotionMixin:
         """Moves in a straight line for a given distance, then stops.
 
         :param distance: Distance to travel, in meters. Negative values move
-            backwards.
+            backwards (the magnitude of ``speed`` is still used as the speed, so
+            ``move(-0.2, 0.1)`` and ``move(0.2, -0.1)`` are the same move).
         :param speed: Signed cruising speed in m/s. Keep it small enough for the
             robot to brake over ``distance``.
         :param accel: Acceleration in m/s^2. ``None`` uses ``default_accel``.
@@ -93,6 +117,8 @@ class MotionMixin:
             robot.move(0.5, 0.2)    # half a metre forward at 20 cm/s
             robot.move(-0.2, 0.1)   # 20 cm backwards
         """
+        # A negative distance means "backwards", whatever the sign of speed.
+        speed, distance = self._direction_from_distance(speed, distance)
         self._send_trajectory(speed, distance, float('inf'), accel, decel, synchronous, notify)
 
     def turn(self, radians: float, speed: float, accel: float = None, decel: float = None, 
@@ -144,6 +170,9 @@ class MotionMixin:
             # Quarter circle of radius 0.3 m: travels ~0.47 m, turns 90 deg left.
             robot.arc(0.3 * math.pi / 2, 0.3, 0.15)
         """
+        # A negative arc length means "backwards along the arc": the radius keeps
+        # its meaning (which way the arc curves).
+        speed, distance = self._direction_from_distance(speed, distance)
         self._send_trajectory(speed, distance, radius, accel, decel, synchronous, notify)
 
     def set_wheels(self, left: float, right: float, distance: float = float('inf'), 

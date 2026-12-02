@@ -17,6 +17,24 @@
 #define ONE_MEGAHERTZ_Hz 1000000
 #define PINS_PER_MOTOR 4
 #define MAX_STEPS_PER_SECOND 1200  // <https://www.gctronic.com/doc/index.php/e-puck2>
+/**
+ * Slowest turn rate of a wheel, in steps per second.
+ *
+ * For a right-hand spin the firmware is given a microscopic radius instead of 0,
+ * which makes the faster wheel turn slightly under the requested speed and the
+ * other one a hair over zero. One wheel can then land on exactly 0 steps/s, which
+ * halts it: the robot would pivot around that wheel instead of its centre. A
+ * small positive rate keeps both wheels turning; it is far below the stepper's
+ * low-speed limit, so it cannot stall.
+ */
+#define MIN_TURN_STEPS_PER_SECOND 4
+
+/**
+ * Control ticks (20 ms each) without any wheel movement after which a trajectory
+ * is abandoned. Eight ticks is 160 ms: long enough for the slowest step rate to
+ * be seen by the telemetry counters, short enough not to spin a wheel forever.
+ */
+#define STALL_TICKS 8
 #define TRAJECTORY_QUEUE_LEN 10
 
 struct port_pin_pair {
@@ -189,14 +207,35 @@ void motors_init(TIM_HandleTypeDef* hardware_timer_left, TIM_HandleTypeDef* hard
 }
 
 void robot_set_velocity(float v_left, float v_right) {
-    motor_set_direction(MOTOR_LEFT, v_left < 0);
-    motor_set_direction(MOTOR_RIGHT, v_right < 0);
+    // Stop exactly what should stop: motor_set_speed(0) halts the stepper, and a
+    // negative value would be cast to uint16_t and clamped to the *maximum*
+    // speed instead of stopping the wheel.
+    const bool stop_left = v_left == 0.0f;
+    const bool stop_right = v_right == 0.0f;
 
-    int16_t steps_left = mps_to_steps(fabsf(v_left));
-    int16_t steps_right = mps_to_steps(fabsf(v_right));
+    if (!stop_left) motor_set_direction(MOTOR_LEFT, v_left < 0);
+    if (!stop_right) motor_set_direction(MOTOR_RIGHT, v_right < 0);
+
+    int16_t steps_left = stop_left ? 0 : mps_to_steps(fabsf(v_left));
+    int16_t steps_right = stop_right ? 0 : mps_to_steps(fabsf(v_right));
 
     motor_set_speed(MOTOR_LEFT, steps_left);
     motor_set_speed(MOTOR_RIGHT, steps_right);
+
+    // An in-place turn needs both wheels to turn in opposite directions. With a
+    // zero radius one of them would otherwise receive exactly 0 steps/s, i.e. it
+    // would stay halted while the other wheel turns, and the robot rotates about
+    // that wheel instead of its centre: it covers the same wheel distance but
+    // turns too much (up to a factor of two) and swings sideways.
+    if (steps_left == 0 && steps_right != 0) {
+        steps_left = MIN_TURN_STEPS_PER_SECOND;
+        motor_set_direction(MOTOR_LEFT, v_left < 0);
+        motor_set_speed(MOTOR_LEFT, steps_left);
+    } else if (steps_right == 0 && steps_left != 0) {
+        steps_right = MIN_TURN_STEPS_PER_SECOND;
+        motor_set_direction(MOTOR_RIGHT, v_right < 0);
+        motor_set_speed(MOTOR_RIGHT, steps_right);
+    }
 }
 
 float robot_distance_traveled(void) {
@@ -212,6 +251,13 @@ float robot_distance_traveled(void) {
 
 // Step counter state is absolute for a trajectory.
 static int32_t motor_steps_now(enum motor_name motor) { return (int32_t)motor_get_steps(motor); }
+
+// Distance travelled along a trajectory, in metres.
+//
+// NOTE: this is the original measurement, kept as it was because the sign
+// conventions of the left/right counters are not verified against the hardware
+// yet (see docs/motors.md, "Turns"). Do not change it half-way: both the
+// straight-line and the spin cases depend on the same convention.
 
 // Motion control task, started lazily by start_trajectory() (see motors_ensure_motion_task()).
 // The attributes live here rather than in main.c so the task can be created on demand.
@@ -259,9 +305,12 @@ void motion_control_task(void* argument) {
     float dir = 1.0f;       // +1.0f for forward, -1.0f for backward
     int32_t start_steps_left = 0;
     int32_t start_steps_right = 0;
+    float last_dist_travelled = 0.0f;  // distance at the previous tick
+    unsigned stalled_ticks = 0;        // consecutive ticks without any wheel movement
 
     while (1) {
         trajectory_msg_t peek_traj;
+        float v_left, v_right;
 
         if (xQueuePeek(trajectory_queue, &peek_traj, 0) == pdTRUE) {
             if (!peek_traj.synchronous || state == MOTION_IDLE) {
@@ -271,6 +320,8 @@ void motion_control_task(void* argument) {
                 current_traj = new_traj;
                 start_steps_left = motor_steps_now(MOTOR_LEFT);
                 start_steps_right = motor_steps_now(MOTOR_RIGHT);
+                last_dist_travelled = 0.0f;
+                stalled_ticks = 0;
 
                 float new_dir = (current_traj.speed < 0.0f) ? -1.0f : 1.0f;
                 float target_speed = fabsf(current_traj.speed);
@@ -301,24 +352,50 @@ void motion_control_task(void* argument) {
             continue;
         }
 
-        // Distance calculation (unsigned magnitude)
+        // Distance travelled along the requested path (unsigned).
         int32_t delta_l = (int32_t)((int32_t)motor_get_steps(MOTOR_LEFT) - start_steps_left);
         int32_t delta_r = (int32_t)((int32_t)motor_get_steps(MOTOR_RIGHT) - start_steps_right);
-        float dist_traveled = 0.0f;
-        if (current_traj.radius == 0.0f) {
-            // SPINNING: Center doesn't move. Calculate rotational arc length.
-            dist_traveled = (abs(delta_r - delta_l) / 2.0f) * METERS_PER_STEP;
+        float dist_travelled = 0.0f;
+        if (fabsf(current_traj.radius) < 1e-4f) {
+            // SPINNING: the centre does not move, so the rotation is measured as
+            // the average of the two wheel arcs.
+            dist_travelled = (abs(delta_r + delta_l) / 2.0f) * METERS_PER_STEP;
         } else {
-            // ARC / STRAIGHT: Center moves. Calculate linear arc length.
-            dist_traveled = (abs(delta_r + delta_l) / 2.0f) * METERS_PER_STEP;
+            // STRAIGHT / ARC: the centre moves, so the distance is the average of
+            // the two wheel positions. The left counter runs opposite to the right
+            // one (see motor_set_direction()), hence the subtraction: adding them
+            // would cancel out, leaving a robot that stops as soon as it starts.
+            dist_travelled = (abs(delta_l - delta_r) / 2.0f) * METERS_PER_STEP;
         }
 
         float target_speed = fabsf(current_traj.speed);
         float target_distance = fabsf(current_traj.distance);
-        float dist_remaining = target_distance - dist_traveled;
+        float dist_remaining = target_distance - dist_travelled;
+
+        // A tick where the wheels did not move at all. Consecutive such ticks at
+        // full speed mean the robot is not going anywhere, so waiting for the
+        // distance would never end; the counter is reset whenever it moves.
+        const bool wheel_moved = fabsf(dist_travelled - last_dist_travelled) >= 1e-9f;
+        last_dist_travelled = dist_travelled;
+        if (wheel_moved) {
+            stalled_ticks = 0;
+        } else if (velocity > 0.0f) {
+            stalled_ticks++;
+        }
+        const bool no_progress = stalled_ticks >= STALL_TICKS;
 
         // Stopping distance threshold: d = v^2 / (2 * a)
         float d_stop = (velocity * velocity) / (2.0f * current_traj.decel);
+
+        if (no_progress) {
+            toggle_led(LED_3);
+            velocity = 0.0f;
+            state = MOTION_IDLE;
+            if (current_traj.notify) {
+                // Trigger Lua callback / Notification event
+            }
+            goto apply_direction;
+        }
 
         // FSM (operates entirely on non-negative magnitudes)
         switch (state) {
@@ -349,10 +426,11 @@ void motion_control_task(void* argument) {
 
             case MOTION_DECEL:
                 velocity -= current_traj.decel * CONTROL_LOOP_DT_S;
-                if (dist_remaining <= 0.0f || velocity <= 0.0f) {
+                bool finished = (dist_remaining <= 0.0f) || (velocity <= 0.0f && current_traj.speed != 0.0f);
+                if (velocity <= 0.0f) velocity = 0.0f;
+                if (finished) {
                     velocity = 0.0f;
                     state = MOTION_IDLE;
-
                     if (current_traj.notify) {
                         // Trigger Lua callback / Notification event
                     }
@@ -365,7 +443,7 @@ void motion_control_task(void* argument) {
         }
 
         // Apply direction sign when computing individual wheel velocities
-        float v_left, v_right;
+    apply_direction:
         calculate_wheel_speeds(dir * velocity, current_traj.radius, &v_left, &v_right);
         robot_set_velocity(v_left, v_right);
 

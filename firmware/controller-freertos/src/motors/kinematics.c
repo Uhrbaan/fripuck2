@@ -21,7 +21,7 @@ void calculate_wheel_speeds(float velocity, float radius, float* v_left, float* 
     if (radius == INFINITY) {
         *v_left = velocity;
         *v_right = velocity;
-    } else if (radius == 0.0f) {
+    } else if (fabsf(radius) < 1e-4f) {
         if (signbit(radius)) {
             // Spin in place to the right (-0.0f)
             *v_left = velocity;

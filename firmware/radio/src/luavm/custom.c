@@ -66,10 +66,17 @@ int register_custom_hook(lua_State* Lstate, int narg) {
     for (int i = 0; i < MAX_CUSTOM_HOOKS; i++) {
         if (topic_function_pairs[i].lua_func_ref != LUA_NOREF) {
             if (topic_function_pairs[i].topic != NULL && strcmp(topic_function_pairs[i].topic, topic) == 0) {
-                // Topic already exists, let's reuse this slot (overwrite)
-                empty_slot = i;
-                luaL_unref(Lstate, LUA_REGISTRYINDEX, topic_function_pairs[i].lua_func_ref);  // unref old func
-                break;
+                // Topic already exists: overwrite it in place. Get a fresh reference
+                // *before* releasing the old one (LUA_NOREF is a valid empty slot
+                // index, so freeing first and then pushing the same function can
+                // hand back the same slot and Re-f it: the entry then looks empty,
+                // or points at nothing, and the hook is silently never called).
+                lua_pushvalue(Lstate, narg);
+                int new_ref = luaL_ref(Lstate, LUA_REGISTRYINDEX);
+                luaL_unref(Lstate, LUA_REGISTRYINDEX, topic_function_pairs[i].lua_func_ref);
+                topic_function_pairs[i].lua_func_ref = new_ref;
+                ESP_LOGI(TAG, "Successfully registered custom:%s ! (replaced)", topic);
+                return 0;
             }
         } else if (empty_slot == -1) {
             // Keep track of the first available empty slot just in case
@@ -109,24 +116,28 @@ void trigger_custom_hook(const char* topic, const char* payload, size_t payload_
     // Hooks run on the VM task, but the state is only known from the last
     // registration: nothing to call before the first robot.on("custom:...") .
     lua_State* L = vm_state;
-    if (L == NULL) return;
+    if (L == NULL || topic == NULL) return;
 
     bool called = false;
     for (int i = 0; i < MAX_CUSTOM_HOOKS; i++) {
-        if (topic_function_pairs[i].topic != NULL && topic_function_pairs[i].lua_func_ref != LUA_NOREF &&
-            strcmp(topic_function_pairs[i].topic, topic) == 0) {
-            if (payload != NULL && payload_length > 0) {
-                lua_rawgeti(L, LUA_REGISTRYINDEX, topic_function_pairs[i].lua_func_ref);
-                lua_pushlstring(L, payload, payload_length);
+        if (topic_function_pairs[i].topic == NULL || topic_function_pairs[i].lua_func_ref == LUA_NOREF) continue;
+        if (strcmp(topic_function_pairs[i].topic, topic) != 0) continue;
 
-                // The context includes the topic so two broken custom hooks
-                // are reported separately.
-                char context[48];
-                snprintf(context, sizeof(context), "hook custom:%s", topic);
-                lua_vm_call(L, 1, context);
-                called = true;
-            }
+        // An empty payload is still a message: call the hook with "". Skipping it
+        // made a legitimate empty message look like an unknown topic.
+        lua_rawgeti(L, LUA_REGISTRYINDEX, topic_function_pairs[i].lua_func_ref);
+        if (payload != NULL && payload_length > 0) {
+            lua_pushlstring(L, payload, payload_length);
+        } else {
+            lua_pushliteral(L, "");
         }
+
+        // The context includes the topic so two broken custom hooks are reported
+        // separately.
+        char context[48];
+        snprintf(context, sizeof(context), "hook custom:%s", topic);
+        lua_vm_call(L, 1, context);
+        called = true;
     }
 
     // Only complain when nothing matched: this function is otherwise called for

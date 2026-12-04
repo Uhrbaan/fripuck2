@@ -24,4 +24,13 @@ typedef void (*spi_callback_fn)(uint8_t* data, uint16_t length);
  */
 esp_err_t spi_init();
 
+/**
+ * @brief Gives every SPI buffer back to the pool for a new connection.
+ *
+ * The buffers circulate free -> sensor queue -> UDP queue -> free. If any of
+ * these queues is left holding a pointer across a disconnection, that buffer is
+ * lost for good and the pipeline freezes once the 5-buffer pool is empty.
+ */
+void spi_reset_pool(void);
+
 #endif  // SPI_LIB_H

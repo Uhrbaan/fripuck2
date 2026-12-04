@@ -113,6 +113,9 @@ static const luaL_Reg imu_mt[] = {{"__index", l_imu_index}, {NULL, NULL}};
 static int imu_data_ref = LUA_NOREF;
 static int imu_lua_func_ref = LUA_NOREF;
 
+/** An event for this hook was dropped by a full queue; run it on the next pass. */
+volatile bool imu_event_pending = false;
+
 void imu_type_init(lua_State* L) {
     luaL_newmetatable(L, "ImuData");
     luaL_register(L, NULL, imu_mt);
@@ -161,8 +164,18 @@ void trigger_imu_hook(const ImuData* new_value) {
 
     if (lua_event_queue == NULL) return;
 
+    // No function registered: the value is already stored (update_*_c_state above)
+    // and is read directly by `robot.<sensor>`, so there is nothing to run. Do not
+    // queue an event: at 50 Hz that fills the queue faster than the VM empties it.
+    if (imu_lua_func_ref == LUA_NOREF) return;
+
     lua_event_t evt = {.type = HOOK_TELEMETRY_IMU};
-    xQueueSend(lua_event_queue, &evt, 0);
+    if (xQueueSend(lua_event_queue, &evt, 0) != pdTRUE) {
+        // The queue is momentarily full: remember that this sensor has an event
+        // pending instead of losing the sample. The VM runs the hook as soon as
+        // it drains the queue (see lua_vm()).
+        imu_event_pending = true;
+    }
 }
 
 void execute_imu_hook(lua_State* L) {

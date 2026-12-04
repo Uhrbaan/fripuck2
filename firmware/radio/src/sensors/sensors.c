@@ -85,6 +85,9 @@ void sensor_receiver_task(void* arguments) {
                 FripuckProtocol_Sensors_ProximityData_struct_t prox_data =
                     FripuckProtocol_Sensors_ProximityData_vec_at(prox_vec, prox_count - 1);
                 trigger_proximity_hook(prox_data);
+                // ESP_LOGI("SENSOR PROX", "[%.2f, %.2f, %.2f, ...]", prox_data->normalized.a0,
+                // prox_data->normalized.a1,
+                //          prox_data->normalized.a2);
             }
 
             // IMU
@@ -137,9 +140,23 @@ void sensor_receiver_task(void* arguments) {
                 // transport artefact, the host parses the payload directly.
                 packet->udp_offset = 8;
                 packet->udp_size = payload_len;
-                xQueueSend(spi_to_udp_queue, &packet, 0);
+                if (xQueueSend(spi_to_udp_queue, &packet, 0) != pdTRUE) {
+                    // The UDP task is behind (slow send, saturated link). Make room
+                    // by dropping the OLDEST queued telemetry, never the new one:
+                    // the buffer must come back to the pool here, otherwise a full
+                    // queue would leak one of the 5 SPI buffers per packet and the
+                    // sensor pipeline would freeze after a handful of them.
+                    struct spi_receive_packet_size_wraper* oldest = NULL;
+                    if (xQueueReceive(spi_to_udp_queue, &oldest, 0) == pdTRUE && oldest != NULL) {
+                        xQueueSend(spi_free_queue, &oldest, 0);
+                    }
+                    if (xQueueSend(spi_to_udp_queue, &packet, 0) != pdTRUE) {
+                        // Could not queue even after making room: recycle ours too.
+                        xQueueSend(spi_free_queue, &packet, 0);
+                    }
+                }
             } else {
-                // If UDP is off, immediately return buffer to the pool!
+                // UDP is off: return the buffer to the pool immediately.
                 xQueueSend(spi_free_queue, &packet, 0);
             }
         }

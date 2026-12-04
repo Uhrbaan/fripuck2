@@ -138,6 +138,9 @@ static const luaL_Reg proximity_mt[] = {
 static int proximity_data_ref = LUA_NOREF;
 static int proximity_lua_func_ref = LUA_NOREF;
 
+/** An event for this hook was dropped by a full queue; run it on the next pass. */
+volatile bool proximity_event_pending = false;
+
 void proximity_type_init(lua_State* L) {
     luaL_newmetatable(L, "ProximityArray");
     luaL_register(L, NULL, proximity_array_mt);
@@ -192,8 +195,18 @@ void trigger_proximity_hook(const ProximityData* new_value) {
 
     if (lua_event_queue == NULL) return;
 
+    // No function registered: the value is already stored (update_*_c_state above)
+    // and is read directly by `robot.<sensor>`, so there is nothing to run. Do not
+    // queue an event: at 50 Hz that fills the queue faster than the VM empties it.
+    if (proximity_lua_func_ref == LUA_NOREF) return;
+
     lua_event_t evt = {.type = HOOK_TELEMETRY_PROXIMITY};
-    xQueueSend(lua_event_queue, &evt, 0);
+    if (xQueueSend(lua_event_queue, &evt, 0) != pdTRUE) {
+        // The queue is momentarily full: remember that this sensor has an event
+        // pending instead of losing the sample. The VM runs the hook as soon as
+        // it drains the queue (see lua_vm()).
+        proximity_event_pending = true;
+    }
 }
 
 void execute_proximity_hook(lua_State* L) {

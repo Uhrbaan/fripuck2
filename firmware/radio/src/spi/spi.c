@@ -81,6 +81,30 @@ esp_err_t spi_init() {
     return ESP_OK;
 }
 
+/**
+ * @brief Rebuilds the buffer pool for a new connection.
+ *
+ * Wakes the SPI receiver (it may be blocked on a buffer), feeds every static
+ * buffer back to the free queue and empties the other two queues. Called by the
+ * connection manager when a client disconnects, so a reconnection never inherits
+ * buffers stranded in a queue that belonged to the previous connection (which
+ * used to freeze the sensor pipeline for good).
+ */
+void spi_reset_pool(void) {
+    if (spi_free_queue == NULL) return;
+
+    struct spi_receive_packet_size_wraper* ptr = NULL;
+    while (xQueueReceive(spi_free_queue, &ptr, 0) == pdTRUE) {}
+    while (xQueueReceive(spi_sensor_queue, &ptr, 0) == pdTRUE) {}
+    while (xQueueReceive(spi_to_udp_queue, &ptr, 0) == pdTRUE) {}
+
+    for (int i = 0; i < POOL_SIZE; i++) {
+        ptr = &packet_pool[i];
+        xQueueSend(spi_free_queue, &ptr, 0);
+    }
+    ESP_LOGI(TAG, "Buffer pool reset (%d buffers).", POOL_SIZE);
+}
+
 /// @brief Receives spi packets (flatbuffers format) and sends commands back (as slave)
 /// @param pvParameters
 void spi_receiver(void* pvParameters) {
@@ -109,8 +133,19 @@ void spi_receiver(void* pvParameters) {
 
         if (err == ESP_OK) {
             current_packet->size = transaction.trans_len / 8;
-            // Send the POINTER to the processing task
-            xQueueSend(spi_sensor_queue, &current_packet, 0);
+            // Send the POINTER to the processing task. If it is behind, drop the
+            // oldest waiting packet (and recycle it): the newest SPI frame is the
+            // one worth keeping, and a dropped pointer must never stay out of the
+            // pool, or the 5-buffer pool runs dry and reception stops for good.
+            if (xQueueSend(spi_sensor_queue, &current_packet, 0) != pdTRUE) {
+                struct spi_receive_packet_size_wraper* oldest = NULL;
+                if (xQueueReceive(spi_sensor_queue, &oldest, 0) == pdTRUE && oldest != NULL) {
+                    xQueueSend(spi_free_queue, &oldest, 0);
+                }
+                if (xQueueSend(spi_sensor_queue, &current_packet, 0) != pdTRUE) {
+                    xQueueSend(spi_free_queue, &current_packet, 0);
+                }
+            }
         } else {
             ESP_LOGE(TAG, "Slave receive failed: %s", esp_err_to_name(err));
             // Return buffer to pool on error

@@ -249,7 +249,7 @@ void process_command(FripuckProtocol_Commands_Command_table_t cmd) {
 
     // A union tag without a value (or the reverse) is a malformed command: reject it
     // instead of handing NULL to the per-command readers.
-    ESP_LOGI(TAG, "Processing command type %d", (int)type);
+    // ESP_LOGI(TAG, "Processing command type %d", (int)type);
     if ((type == FripuckProtocol_Commands_Instruction_NONE) != (val == NULL)) {
         ESP_LOGW(TAG, "Malformed union: type %d, value %p", (int)type, (void*)val);
         return;
@@ -260,8 +260,9 @@ void process_command(FripuckProtocol_Commands_Command_table_t cmd) {
             FripuckProtocol_Commands_Custom_table_t custom = (FripuckProtocol_Commands_Custom_table_t)val;
             const char* topic = FripuckProtocol_Commands_Custom_topic(custom);
             const char* payload = FripuckProtocol_Commands_Custom_payload(custom);
-            printf("    -> Instruction: Custom | topic=%s, payload=%s", topic, payload);
-            trigger_custom_hook(topic, payload, strlen(payload) + 1);  // take into account null termination
+            // strlen(): the length must not include the FlatBuffer's NUL, or every
+            // payload a Lua hook receives ends with one extra "\0" byte.
+            trigger_custom_hook(topic, payload, payload != NULL ? strlen(payload) : 0);
             break;
         }
         case FripuckProtocol_Commands_Instruction_EnableCommand: {

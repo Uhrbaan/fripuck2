@@ -17,6 +17,17 @@ typedef struct {
 /** The VM's Lua state; `NULL` until the VM task starts it. */
 extern lua_State* L;
 
+/*
+ * One flag per telemetry hook, set by its trigger function when the event queue
+ * is momentarily full. The VM runs the hook on the next pass, on the latest
+ * stored value (see run_pending_hooks() in vm.c). Defined in the per-sensor file.
+ */
+extern volatile bool proximity_event_pending;
+extern volatile bool tof_event_pending;
+extern volatile bool ground_event_pending;
+extern volatile bool imu_event_pending;
+extern volatile bool encoder_event_pending;
+
 int lua_vm_start(void);
 
 /**

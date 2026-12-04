@@ -127,6 +127,13 @@ class PeripheralMixin:
             print(f"Error: Could not find file '{local_path}'")
             return
 
+        # The radio refuses a path that is not a plain name: an absolute path would
+        # let a script write anywhere on the flash filesystem.
+        remote_filename = os.path.basename(remote_filename)
+        if not remote_filename:
+            print(f"Error: '{remote_filename}' is not a usable file name")
+            return
+
         # Only wait when the command goes out immediately: inside a robot.batch()
         # block there is nothing to wait for yet.
         wait = timeout is not None and timeout > 0 and self._command_queue is None

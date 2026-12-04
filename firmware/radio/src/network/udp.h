@@ -12,5 +12,6 @@ typedef struct {
 void udp_init_(void);
 void udp_send_(void *data, uint16_t length);
 void udp_transmitter(void *pvParameters);
+void udp_shutdown(void);
 
 #endif // UDP_H

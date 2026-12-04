@@ -129,6 +129,9 @@ int push_encoder_data(lua_State* L) {
 
 static int encoder_lua_func_ref = LUA_NOREF;
 
+/** An event for this hook was dropped by a full queue; run it on the next pass. */
+volatile bool encoder_event_pending = false;
+
 /**
  * Call this function after having parsed argument 1 (the hook name), meaning the lua function is in argument 2.
  * If the function is instead nil, it unregisters the function.
@@ -168,8 +171,18 @@ void trigger_encoder_hook(const FripuckProtocol_Sensors_EncoderData_t* new_value
 
     if (lua_event_queue == NULL) return;
 
+    // No function registered: the value is already stored (update_*_c_state above)
+    // and is read directly by `robot.<sensor>`, so there is nothing to run. Do not
+    // queue an event: at 50 Hz that fills the queue faster than the VM empties it.
+    if (encoder_lua_func_ref == LUA_NOREF) return;
+
     lua_event_t evt = {.type = HOOK_TELEMETRY_ENCODER};
-    xQueueSend(lua_event_queue, &evt, 0);
+    if (xQueueSend(lua_event_queue, &evt, 0) != pdTRUE) {
+        // The queue is momentarily full: remember that this sensor has an event
+        // pending instead of losing the sample. The VM runs the hook as soon as
+        // it drains the queue (see lua_vm()).
+        encoder_event_pending = true;
+    }
 }
 
 void execute_encoder_hook(lua_State* L) {

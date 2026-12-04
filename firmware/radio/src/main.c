@@ -67,7 +67,7 @@ void app_main(void) {
     tcp_init_();
     ESP_LOGI(TAG, "Finished TCP initialization");
     udp_init_();
-    xTaskCreate(tcp_connection_manager, "tcp connection manager", 1024 * 4, NULL, 1, NULL);
+    xTaskCreate(tcp_connection_manager, "tcp connection manager", 1024 * 4, NULL, 2, NULL);
 
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(5000));

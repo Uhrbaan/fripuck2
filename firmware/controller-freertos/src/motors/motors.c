@@ -264,7 +264,11 @@ static int32_t motor_steps_now(enum motor_name motor) { return (int32_t)motor_ge
 static osThreadId_t motion_control_task_handle = NULL;
 static const osThreadAttr_t motion_control_attributes = {
     .name = "motionTask",
-    .priority = (osPriority_t)osPriorityNormal,
+    // Below the sensor consumers (osPriorityNormal): they are woken by interrupts
+    // at 50 Hz and must run between two motor ticks. At the same priority, a
+    // continuously moving robot (a new trajectory every few ms, e.g. a reactive
+    // controller) kept the CPU between ticks and the sensor consumers starved.
+    .priority = (osPriority_t)osPriorityBelowNormal,
     .stack_size = 1024,
 };
 
@@ -463,9 +467,18 @@ void start_trajectory(float distance, float speed, float radius, float accel, fl
                             .notify = notify,
                             .synchronous = synchronous};
 
-    int err = xQueueSend(trajectory_queue, &msg, portMAX_DELAY);
-    if (err != pdPASS) {
-        toggle_led(LED_3);
+    // "Drop the current work and do the newer work": a motion command never waits
+    // for the queue to make room. If it is full, the oldest trajectory is removed
+    // and this one is enqueued in its place, so the robot always runs the most
+    // recent command. (Commands sent faster than the control loop consumes them,
+    // as a reactive controller does, would otherwise pile up in order and keep
+    // executing stale motion long after the controller stopped asking for it.)
+    if (xQueueSend(trajectory_queue, &msg, 0) != pdPASS) {
+        trajectory_msg_t dropped;
+        xQueueReceive(trajectory_queue, &dropped, 0);  // oldest
+        if (xQueueSend(trajectory_queue, &msg, 0) != pdPASS) {
+            toggle_led(LED_3);  // should not happen: only this task and the loop touch the queue
+        }
     }
 
     // The trajectory is executed by motion_control_task, which is not started

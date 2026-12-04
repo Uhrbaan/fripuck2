@@ -1,6 +1,7 @@
 #include "tcp.h"
 #include "network_config.h"
 #include "udp.h"
+#include "spi/spi.h"
 
 #include "esp_log.h"
 #include <freertos/FreeRTOS.h>
@@ -178,16 +179,20 @@ void tcp_connection_manager(void* pvParameters) {
 
 retry:
     ESP_LOGI(TAG, "Waiting for a client to connect.");
+    // A new connection starts from a clean buffer pool: anything stranded in the
+    // queues by the previous one must not stay lost (5 buffers and the pipeline
+    // never recovers).
+    spi_reset_pool();
     if (wait_for_tcp_client(&client_addr, &client_socket_fd) != ESP_OK) {
         ESP_LOGE(TAG, "Failed to initialize TCP client. Retrying in 1s...");
         vTaskDelay(pdMS_TO_TICKS(1000));
         goto retry;
     }
 
-    xTaskCreate(tcp_transmitter, "tcp_transmitter", 1024 * 2, (void*)client_socket_fd, 1, &xTCPTransmitterHandle);
+    xTaskCreate(tcp_transmitter, "tcp_transmitter", 1024 * 2, (void*)client_socket_fd, 2, &xTCPTransmitterHandle);
     // more stack because lots of decoding
-    xTaskCreate(tcp_receiver, "tcp_receiver", 1024 * 6, (void*)client_socket_fd, 1, &xTCPRecieverHandle);
-    xTaskCreate(udp_transmitter, "udp_transmitter", 1024 * 4, (void*)&client_addr, 1,
+    xTaskCreate(tcp_receiver, "tcp_receiver", 1024 * 6, (void*)client_socket_fd, 2, &xTCPRecieverHandle);
+    xTaskCreate(udp_transmitter, "udp_transmitter", 1024 * 4, (void*)&client_addr, 2,
                 &xUDPTransmitterHandle);  // also close the UDP connection if we lose connection.
 
     ESP_LOGI(TAG, "Client connected, started TCP services.");
@@ -201,10 +206,10 @@ retry:
             vTaskDelete(xTCPRecieverHandle);
             vTaskDelete(xUDPTransmitterHandle);
 
-            if (udp_sock_fd >= 0) {
-                close(udp_sock_fd);
-                udp_sock_fd = -1;
-            }
+            // Stop telemetry and release the buffers still queued. The full pool
+            // reset happens at the top of the next attempt (spi_reset_pool()), so a
+            // buffer held here by a task that has just been deleted is recovered.
+            udp_shutdown();
             close(client_socket_fd);
 
             goto retry;

@@ -71,6 +71,11 @@ void trigger_selector_hook(const int8_t new_value) {
 
     if (lua_event_queue == NULL || !value_changed) return;
 
+    // The selector only fires on a change, so its event must be kept (unlike the
+    // sensors, whose value can be read directly). With no hook there is just
+    // nothing to run.
+    if (selector_lua_func_ref == LUA_NOREF) return;
+
     lua_event_t evt = {.type = HOOK_TELEMETRY_SELECTOR};
     xQueueSend(lua_event_queue, &evt, 0);
     ESP_LOGI(TAG, "Selector changed: %X. notifying lua.", new_value);

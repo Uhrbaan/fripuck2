@@ -21,7 +21,11 @@
 #include "commands/notify.h"
 #include "fs/slots.h"
 
-#define LUA_EVENT_POOL_SIZE 10
+// Room for every sensor's event at once, plus a little slack: each enabled sensor
+// now pushes at most one event per sample, and the VM drains the queue 20 times a
+// second (a sensor at 50 Hz can therefore queue two or three between two passes).
+// An event that does not fit is dropped, and dropped is invisible to the script.
+#define LUA_EVENT_POOL_SIZE 32
 
 #include "example-script.h"
 
@@ -81,6 +85,51 @@ bool lua_vm_call(lua_State* state, int nargs, const char* context) {
     return false;
 }
 
+/**
+ * @brief Runs the hook of every sensor whose event was dropped by a full queue.
+ *
+ * Each trigger function sets its `<sensor>_event_pending` flag when xQueueSend
+ * fails. The stored value is refreshed by every sample, so a single call here is
+ * enough to run the hook on what is current; no sample is lost from the script's
+ * point of view, only merged with the next one.
+ */
+static void run_pending_hooks(lua_State* L) {
+    for (int i = 0; i < HOOK_NUM; i++) {
+        volatile bool* pending = NULL;
+        void (*execute)(lua_State*) = NULL;
+
+        switch ((enum hooks)i) {
+            case HOOK_TELEMETRY_PROXIMITY:
+                pending = &proximity_event_pending;
+                execute = execute_proximity_hook;
+                break;
+            case HOOK_TELEMETRY_GROUND:
+                pending = &ground_event_pending;
+                execute = execute_ground_hook;
+                break;
+            case HOOK_TELEMETRY_TOF:
+                pending = &tof_event_pending;
+                execute = execute_tof_hook;
+                break;
+            case HOOK_TELEMETRY_ENCODER:
+                pending = &encoder_event_pending;
+                execute = execute_encoder_hook;
+                break;
+            case HOOK_TELEMETRY_IMU:
+                pending = &imu_event_pending;
+                execute = execute_imu_hook;
+                break;
+            default:
+                continue;
+        }
+
+        if (pending != NULL && *pending) {
+            *pending = false;
+            execute(L);
+        }
+    }
+}
+
 void lua_script_init(lua_State* L) {
     lua_getglobal(L, "init");
 
@@ -122,7 +171,8 @@ void lua_script_update(lua_State* L, float dt) {
         // Notification is what upload_file()/wait_notification() look for.
         static bool update_error_reported = false;
         if (!update_error_reported) {
-            notify_printf(FripuckProtocol_Commands_ErrorCode_LuaSyntax, "update()", -1, "%s", "runtime error in update()");
+            notify_printf(FripuckProtocol_Commands_ErrorCode_LuaSyntax, "update()", -1, "%s",
+                          "runtime error in update()");
             update_error_reported = true;
         }
     }
@@ -136,6 +186,9 @@ void lua_script_update(lua_State* L, float dt) {
  * 4. It needs to update the internal robot state.
  */
 void lua_vm(void* argument) {
+    int8_t current_slot = -1;
+    current_slot = *((int8_t*)argument);
+
     L = luaL_newstate();
     if (L == NULL) {
         ESP_LOGE(TAG, "Failed to allocate Lua state");
@@ -173,9 +226,6 @@ void lua_vm(void* argument) {
     luaL_register(L, "robot", robot_leds_lib);
     lua_pop(L, 1);
     ESP_LOGI(TAG, "Registered robot libraries.");
-
-    int8_t current_slot = -1;
-    while ((current_slot = get_current_selector_data()) == -1) vTaskDelay(10);
 
     char boot_script[64];
     slot_boot_script((uint8_t)current_slot, boot_script, sizeof(boot_script));
@@ -260,6 +310,10 @@ void lua_vm(void* argument) {
             }
         }
 
+        // Sensors whose event did not fit in the queue: run their hook now, on the
+        // latest stored value. The queue is empty at this point, so nothing is lost.
+        run_pending_hooks(L);
+
         // Call update function
         float dt = (float)(current_ticks - last_time) / configTICK_RATE_HZ;
         last_time = current_ticks;
@@ -274,7 +328,18 @@ void lua_vm(void* argument) {
 }
 
 int lua_vm_start(void) {
-    int err = xTaskCreate(lua_vm, "Lua VM", 1024 * 8, NULL, 1, NULL);
+    static int8_t current_slot = -1;
+    while ((current_slot = get_current_selector_data()) == -1) vTaskDelay(10);
+    if (current_slot == 0) {
+        ESP_LOGI(TAG, "Slot 0: don't load Lua.");
+        return 0;
+    }
+
+    // Priority 2: the VM must stay above the motion task on the controller (which
+    // this firmware keeps below the sensor consumers, see the uart task priority),
+    // otherwise a sensor hook waiting in the event queue would be starved by a
+    // robot that is continuously moving.
+    int err = xTaskCreate(lua_vm, "Lua VM", 1024 * 8, (void*)&current_slot, 2, NULL);
     lua_event_queue = xQueueCreate(LUA_EVENT_POOL_SIZE, sizeof(lua_event_t));
     return (err == pdPASS) ? 0 : 1;
 }

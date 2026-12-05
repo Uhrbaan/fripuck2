@@ -64,35 +64,27 @@ static int pulse_state = 0;
 
 /* Normalised proximity, 0.0 (nothing in front) .. 1.0 (touching).
  *
- * This is a C port of the algorithm the Python API used to run on the raw values
- * (fripuck2/sensors/sensors.py): the raw reading drifts with ambient light and
- * supply voltage, so each sensor keeps a slowly adapting baseline and the output is
- * the deviation from it, clipped to [0, 1] and gamma-corrected. Doing it here means
- * the radio and the host both receive one wall-clock-normalised number per sensor
- * instead of having to reproduce the filter.
+ * The raw quantity is `ambient - reflected`: the ambient reading already contains
+ * the room's IR and the reflected one adds what the sensor's own LED bounces back,
+ * so their difference cancels the room light and only depends on how much light the
+ * IR LED returns. That difference is dead-banded (to hide noise and cross-talk),
+ * scaled and gamma-corrected.
+ *
+ * The normalisation is STATIC: the same raw value always produces the same output,
+ * whatever the robot has been doing. Earlier versions adapted a per-sensor baseline
+ * on every sample; that chased the signal it was supposed to measure, so a sensor
+ * facing a wall faded to 0 after a few seconds and every value drifted over a long
+ * run. Absolute values now only change with LED brightness, supply voltage and the
+ * surface, which is what a relative "which side is closer" reading needs.
  *
  * The sample struct still carries the reflected/ambient values: they cost nothing,
- * they are what you want when debugging a sensor.
+ * they are what you want when debugging a sensor or re-tuning the two constants.
  */
-#define PROX_FULL_SCALE 3500.0f
-#define PROX_DEADBAND 40.0f
-#define PROX_GAMMA 0.5f
-#define PROX_GATE 150.0f
-#define PROX_FALL_RATE 0.05f         // baseline follows the signal down
-#define PROX_RISE_RATE 0.002f        // baseline creeps up when nothing is near
-#define PROX_RISE_RATE_GATED 0.0002f // ... and much slower when something is near
+#define PROX_FULL_SCALE 3500.0f // delta (counts) that maps to 1.0
+#define PROX_DEADBAND 40.0f     // deltas below this are treated as "nothing near"
 
 /** Last normalised values (debug: watch these in the debugger). */
 float last_normalized[8];
-
-static bool prox_baseline_valid = false;
-static float prox_baseline[8];
-
-/** @brief Resets the adaptive baseline (module start/stop). */
-static void proximity_normalizer_reset(void) {
-    prox_baseline_valid = false;
-    for (int i = 0; i < 8; i++) prox_baseline[i] = 0.0f;
-}
 
 /**
  * @brief Converts one raw sample into eight 0..1 values (see the block comment).
@@ -103,24 +95,13 @@ static void proximity_normalizer_reset(void) {
 static void proximity_normalize(const uint16_t ambient[8], const uint16_t reflected[8], float out[8]) {
     for (int i = 0; i < 8; i++) {
         // Grows as an object gets closer: the reflected light lowers the voltage.
-        float raw = (float)ambient[i] - (float)reflected[i];
-
-        if (!prox_baseline_valid) {
-            prox_baseline[i] = raw;
-        } else {
-            float err = raw - prox_baseline[i];
-            float rate = (err < 0.0f) ? PROX_FALL_RATE : (err < PROX_GATE ? PROX_RISE_RATE : PROX_RISE_RATE_GATED);
-            prox_baseline[i] += rate * err;
-        }
-
-        float delta = raw - prox_baseline[i];
+        float delta = (float)ambient[i] - (float)reflected[i];
         float x = (delta - PROX_DEADBAND) / (PROX_FULL_SCALE - PROX_DEADBAND);
         if (x < 0.0f) x = 0.0f;
         if (x > 1.0f) x = 1.0f;
-        // x^0.5 without pulling in powf.
+        // x^0.5 without pulling in powf: expands the weak far-range signal.
         out[i] = sqrtf(x);
     }
-    prox_baseline_valid = true;
 }
 
 /** Buffer filled by DMA with the 16 ADC conversions of one full 8-cycle sequence.
@@ -239,7 +220,6 @@ int proximity_start(TIM_HandleTypeDef* tim2_handle, ADC_HandleTypeDef* adc1_hand
     memset(proximity_buffer, 0, sizeof(proximity_buffer));
     read_pointer = 0;
     write_pointer = 0;
-    proximity_normalizer_reset();
 
     if (HAL_TIM_RegisterCallback(timer_handle, HAL_TIM_PERIOD_ELAPSED_CB_ID, proximity_timer_elapsed_cb) != HAL_OK) {
         return HAL_ERROR;

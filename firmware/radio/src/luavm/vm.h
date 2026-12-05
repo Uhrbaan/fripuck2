@@ -22,6 +22,28 @@ extern lua_State* L;
  * is momentarily full. The VM runs the hook on the next pass, on the latest
  * stored value (see run_pending_hooks() in vm.c). Defined in the per-sensor file.
  */
+/* True once a sample has been stored since the module was (re)enabled. While it
+ * is false the matching `robot.<sensor>` accessor returns nil instead of a
+ * zero-filled sample: a script must be able to tell "no data yet" from
+ * "nothing detected". Cleared by update_system_state() when the module's bit
+ * changes, set by the first sample after that. */
+extern volatile bool proximity_has_data;
+extern volatile bool tof_has_data;
+extern volatile bool ground_has_data;
+extern volatile bool imu_has_data;
+extern volatile bool encoder_has_data;
+
+/**
+ * @brief Clears the "has data" flag of every sensor whose module bit changes.
+ *
+ * Called by update_system_state() (radio side) whenever the set of enabled
+ * modules changes, so a re-enabled sensor never hands the script a stale sample
+ * from before it was stopped.
+ *
+ * @param changed_mask Bits that differ from the previous module mask.
+ */
+void lua_sensor_state_reset(uint32_t changed_mask);
+
 extern volatile bool proximity_event_pending;
 extern volatile bool tof_event_pending;
 extern volatile bool ground_event_pending;

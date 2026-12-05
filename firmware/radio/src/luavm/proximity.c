@@ -161,9 +161,16 @@ void proximity_type_init(lua_State* L) {
 }
 
 int push_proximity_data(lua_State* L) {
-    if (proximity_data_ref == LUA_NOREF) {
+    // No sample since the module was enabled: nil, not a zero-filled reading.
+    static int logged_ok = 0;
+    if (!proximity_has_data || proximity_data_ref == LUA_NOREF) {
+        ESP_LOGI(TAG, "push: has_data=%d ref=%d -> nil", (int)proximity_has_data, proximity_data_ref);
         lua_pushnil(L);
         return 1;
+    }
+    if (logged_ok == 0) {
+        ESP_LOGI(TAG, "push: has_data=1 ref=%d -> value", proximity_data_ref);
+        logged_ok = 1;
     }
     lua_rawgeti(L, LUA_REGISTRYINDEX, proximity_data_ref);
     return 1;
@@ -192,6 +199,8 @@ extern QueueHandle_t lua_event_queue;
 
 void trigger_proximity_hook(const ProximityData* new_value) {
     update_proximity_c_state(new_value);
+    if (!proximity_has_data) ESP_LOGI(TAG, "first proximity sample since enable");
+    proximity_has_data = true;
 
     if (lua_event_queue == NULL) return;
 

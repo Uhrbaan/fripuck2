@@ -65,6 +65,7 @@ extern QueueHandle_t lua_event_queue;
 
 void trigger_tof_hook(const FripuckProtocol_Sensors_TofData_t* new_value) {
     update_tof_c_state(new_value);
+    tof_has_data = true;
 
     if (lua_event_queue == NULL) return;
 
@@ -84,6 +85,11 @@ void trigger_tof_hook(const FripuckProtocol_Sensors_TofData_t* new_value) {
 }
 
 int push_tof_data(lua_State* L) {
+    // No sample since the module was enabled: nil rather than "0 mm".
+    if (!tof_has_data) {
+        lua_pushnil(L);
+        return 1;
+    }
     // Plain number: `local d = robot.tof` is what a script expects to act on.
     lua_pushinteger(L, get_current_tof_data()->distance);
     return 1;

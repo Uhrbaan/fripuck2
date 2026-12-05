@@ -108,7 +108,13 @@ static int l_imu_index(lua_State* L) {
     return 0;
 }
 
-static const luaL_Reg imu_mt[] = {{"__index", l_imu_index}, {NULL, NULL}};
+static int l_imu_len(lua_State* L) {
+    luaL_checkudata(L, 1, "ImuData");
+    lua_pushinteger(L, 3);  // acc / gyro / mag vectors have x, y, z
+    return 1;
+}
+
+static const luaL_Reg imu_mt[] = {{"__index", l_imu_index}, {"__len", l_imu_len}, {NULL, NULL}};
 
 static int imu_data_ref = LUA_NOREF;
 static int imu_lua_func_ref = LUA_NOREF;
@@ -130,7 +136,7 @@ void imu_type_init(lua_State* L) {
 }
 
 int push_imu_data(lua_State* L) {
-    if (imu_data_ref == LUA_NOREF) {
+    if (!imu_has_data || imu_data_ref == LUA_NOREF) {
         lua_pushnil(L);
         return 1;
     }
@@ -161,6 +167,7 @@ extern QueueHandle_t lua_event_queue;
 
 void trigger_imu_hook(const ImuData* new_value) {
     update_imu_c_state(new_value);
+    imu_has_data = true;
 
     if (lua_event_queue == NULL) return;
 

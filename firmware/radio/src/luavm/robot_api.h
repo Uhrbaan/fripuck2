@@ -24,6 +24,7 @@ enum hooks {
 };
 
 int L_robot_on(lua_State* L);
+int L_robot_index(lua_State* L);
 
 extern const luaL_Reg robot_lib[];
 

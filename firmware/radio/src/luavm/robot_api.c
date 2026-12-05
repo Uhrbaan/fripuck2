@@ -47,9 +47,9 @@ static const hook_register_fn hook_register_functions[] = {
     // TODO: commands
 };
 
-static int l_robot_index(lua_State* L) {
+int L_robot_index(lua_State* L) {
     // arg 1: the robot userdata (unused, but checked for safety)
-    luaL_checkudata(L, 1, "Robot");
+    luaL_checktype(L, 1, LUA_TTABLE);
     const char* key = luaL_checkstring(L, 2);
 
     if (strcmp(key, "selector") == 0) {
@@ -105,8 +105,9 @@ int L_robot_on(lua_State* L) {
         hook_id = HOOK_COMMAND_CUSTOM;
     }
     if (hook_id == -1 || hook_register_functions[hook_id] == NULL) {
-        return luaL_error(L, "Invalid hook '%s' (known: telemetry:proximity, telemetry:ground, "
-                             "telemetry:tof, telemetry:encoder, telemetry:selector, telemetry:imu, custom:<topic>)",
+        return luaL_error(L,
+                          "Invalid hook '%s' (known: telemetry:proximity, telemetry:ground, "
+                          "telemetry:tof, telemetry:encoder, telemetry:selector, telemetry:imu, custom:<topic>)",
                           hook_name);
     }
 
@@ -205,7 +206,6 @@ int L_robot_set_modules(lua_State* L) {
 }
 
 const luaL_Reg robot_lib[] = {
-    {"__index", l_robot_index},
     {"on", L_robot_on},
     {"set_modules", L_robot_set_modules},
     {NULL, NULL},

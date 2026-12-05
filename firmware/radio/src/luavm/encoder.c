@@ -95,7 +95,16 @@ static int l_encoder_tostring(lua_State* L) {
     return 1;
 }
 
-static const luaL_Reg encoder_mt[] = {{"__index", l_encoder_index}, {"__tostring", l_encoder_tostring}, {NULL, NULL}};
+static int l_encoder_len(lua_State* L) {
+    (void)L;
+    lua_pushinteger(L, 2);  // [1] = left, [2] = right
+    return 1;
+}
+
+static const luaL_Reg encoder_mt[] = {{"__index", l_encoder_index},
+                                      {"__len", l_encoder_len},
+                                      {"__tostring", l_encoder_tostring},
+                                      {NULL, NULL}};
 
 static int encoder_data_ref = LUA_NOREF;
 
@@ -118,7 +127,7 @@ int push_encoder_data(lua_State* L) {
     // Must always push exactly one value: l_robot_index returns this count, so
     // pushing nothing (an unset ref is LUA_NOREF == -2) makes Lua read whatever
     // sits below the stack top and turns robot.encoders into nil.
-    if (encoder_data_ref == LUA_NOREF || encoder_data_ref == LUA_REFNIL) {
+    if (!encoder_has_data || encoder_data_ref == LUA_NOREF || encoder_data_ref == LUA_REFNIL) {
         ESP_LOGW(TAG, "robot.encoders requested before encoder_type_init()");
         lua_pushnil(L);
         return 1;
@@ -168,6 +177,7 @@ void trigger_encoder_hook(const FripuckProtocol_Sensors_EncoderData_t* new_value
     if (encoder_data_ref == LUA_NOREF) return;  // VM was not initialized, prevent useless work.
 
     update_encoder_c_state(new_value);
+    encoder_has_data = true;
 
     if (lua_event_queue == NULL) return;
 

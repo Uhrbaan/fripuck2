@@ -7,6 +7,7 @@
 #include "commands_reader.h"
 #include "commands_verifier.h"
 
+#include "luavm/vm.h"
 #include "luavm/tof.h"
 #include "luavm/ground.h"
 #include "luavm/custom.h"
@@ -32,10 +33,19 @@ static uint32_t system_state = 0x00;
 
 void update_system_state(uint32_t enable_mask, uint32_t disable_mask) {
     // 1. Turn ON the bits specified in enable_mask
+    uint32_t previous = system_state;
     system_state |= enable_mask;
 
     // 2. Turn OFF the bits specified in disable_mask
     system_state &= ~disable_mask;
+
+    // A module whose bit changed has no valid sample any more: the Lua accessors
+    // return nil until the first sample of the new run arrives, instead of the
+    // last reading from before it was stopped.
+    ESP_LOGI(TAG, "set_modules: enable %08lx disable %08lx -> state %08lx (changed %08lx)",
+             (unsigned long)enable_mask, (unsigned long)disable_mask, (unsigned long)system_state,
+             (unsigned long)(system_state ^ previous));
+    lua_sensor_state_reset(system_state ^ previous);
 
     enable_command_payload_t payload = {.opcode = ENABLE_ENABLE_OPCODE, .mask = system_state};
     uart_send((void*)&payload, sizeof(payload));

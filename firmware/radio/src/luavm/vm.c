@@ -10,6 +10,7 @@
 
 #include "vm.h"
 #include "console.h"
+#include "opcodes.h"
 #include "ground.h"
 #include "tof.h"
 #include "selector.h"
@@ -39,6 +40,21 @@ QueueHandle_t lua_event_queue = NULL;
 static const char* TAG = "LUA";
 lua_State* L = NULL;
 static int update_func_ref = LUA_NOREF;
+
+/* Set by the sensor triggers, cleared when the module is enabled or disabled. */
+volatile bool proximity_has_data = false;
+volatile bool tof_has_data = false;
+volatile bool ground_has_data = false;
+volatile bool imu_has_data = false;
+volatile bool encoder_has_data = false;
+
+void lua_sensor_state_reset(uint32_t changed_mask) {
+    if (changed_mask & MASK_PROXIMITY) proximity_has_data = false;
+    if (changed_mask & MASK_TOF) tof_has_data = false;
+    if (changed_mask & MASK_GROUND) ground_has_data = false;
+    if (changed_mask & MASK_IMU) imu_has_data = false;
+    if (changed_mask & MASK_ENCODERS) encoder_has_data = false;
+}
 
 /** Last context that reported an error, and how many times in a row. */
 static const char* last_error_context = NULL;
@@ -226,6 +242,14 @@ void lua_vm(void* argument) {
     luaL_register(L, "robot", robot_leds_lib);
     lua_pop(L, 1);
     ESP_LOGI(TAG, "Registered robot libraries.");
+
+    // Attach metatable so robot.proximity, robot.tof, etc. trigger l_robot_index
+    lua_getglobal(L, "robot");
+    lua_newtable(L);
+    lua_pushcfunction(L, L_robot_index);
+    lua_setfield(L, -2, "__index");
+    lua_setmetatable(L, -2);
+    lua_pop(L, 1);
 
     char boot_script[64];
     slot_boot_script((uint8_t)current_slot, boot_script, sizeof(boot_script));

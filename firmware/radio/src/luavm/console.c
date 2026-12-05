@@ -114,9 +114,11 @@ static void console_emit_line(void) {
     // fallback trace, and it is cheap enough at one line per print.
     ESP_LOGI(TAG, "%s %s", line.stream == FripuckProtocol_Commands_Stream_Stderr ? "stderr" : "stdout", text);
 
-    // No queue means no host: nothing to send, and the budget must not be spent
-    // while nobody is listening.
-    if (tcp_transmit_queue == NULL) return;
+    // No queue or no host: nothing to send. Queueing while nobody is connected
+    // fills the (5-slot) transmit queue, and every later line is then dropped with
+    // "TCP transmit queue full": the console must stay silent until a host is
+    // there to read it. The ESP log above remains the trace for that case.
+    if (tcp_transmit_queue == NULL || !tcp_host_connected) return;
     if (!console_take_slot()) return;
     console_send_line(line.stream, text, strlen(text));
 }

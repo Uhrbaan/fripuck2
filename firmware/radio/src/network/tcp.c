@@ -21,6 +21,9 @@ QueueHandle_t tcp_transmit_queue;
 
 EventGroupHandle_t tcp_event_group;
 
+/** Set while a host is connected; see tcp.h. */
+volatile bool tcp_host_connected = false;
+
 struct sockaddr_storage client_address;  // Large enough to store both IPv4 and IPv6
 
 /// Global udp socket, so we don't create a new one each time tcp connection is lost.
@@ -195,12 +198,16 @@ retry:
     xTaskCreate(udp_transmitter, "udp_transmitter", 1024 * 4, (void*)&client_addr, 2,
                 &xUDPTransmitterHandle);  // also close the UDP connection if we lose connection.
 
+    tcp_host_connected = true;
     ESP_LOGI(TAG, "Client connected, started TCP services.");
 
     uint32_t error_value = 0;
     for (;;) {
         if (xTaskNotifyWait(0, ULONG_MAX, &error_value, portMAX_DELAY) == pdTRUE) {
             ESP_LOGE(TAG, "Client disconnected or error occured. Retrying.");
+            // Set before the tasks are deleted: a producer that reads it after
+            // this point stops queueing, instead of filling a queue nobody drains.
+            tcp_host_connected = false;
 
             vTaskDelete(xTCPTransmitterHandle);
             vTaskDelete(xTCPRecieverHandle);

@@ -157,6 +157,10 @@ void ground_type_init(lua_State* L) {
 
 // Push the persistent GroundData userdata from the registry.
 int push_ground_data(lua_State* L) {
+    if (!ground_has_data) {
+        lua_pushnil(L);
+        return 1;
+    }
     lua_rawgeti(L, LUA_REGISTRYINDEX, ground_data_ref);
     return 1;
 }
@@ -199,6 +203,7 @@ void trigger_ground_hook(const FripuckProtocol_Sensors_GroundData_t* new_value) 
     if (vm_ground == NULL) return;  // VM was not initialized, prevent useless work.
 
     update_ground_c_state(new_value);
+    ground_has_data = true;
 
     if (lua_event_queue == NULL) return;
 

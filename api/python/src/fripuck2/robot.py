@@ -143,7 +143,8 @@ class Robot(TransportMixin, ProtocolMixin, MotionMixin, LedMixin, PeripheralMixi
         self._notification_condition = Condition()
 
         # Lua VM output (print + runtime errors), redirected over TCP. Lines are
-        # kept as a scrollback; they are printed on stdout unless log_lua is off.        self._console_condition = Condition()
+        # kept as a scrollback; they are printed on stdout unless lua_logs is off.
+        self._console_condition = Condition()
         self._console_listeners = []
         self.console_lines = []
         self.console_size = 200

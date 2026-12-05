@@ -22,10 +22,9 @@
   Live Demos: What Fripuck Can Do
 ]
 
-#slide(title: [Classic Navigation: Wall & Line Following])[] // Combines Proximity + Ground sensors
-#slide(title: [8-Bit Synth: Music via MML Notation])[]
-#slide(title: [Jedi-Force: On-Board Lua vs. Remote Python])[] // Side-by-side latency comparison!
-#slide(title: [Voice Control: Mic Streaming to AI])[]
+#slide(title: [Cleaner Code: The Braitenberg "Explorer"])[]
+#slide(title: [Real-Time Feel: Jedi-Force Latency])[]
+#slide(title: [Beyond Legacy: 8-Bit Synth & Voice AI])[]
 
 #title-slide[
   Under the Hood: Architecture & Limits
@@ -39,7 +38,9 @@
   The Upgrade: Performance & New Features
 ]
 
-#slide(title: [Speed: Throughput & Latency Gains])[] // Combines Throughput + Latency
+#slide(title: [Speed: Throughput & Latency Gains])[
+  - no calibration phase required (proximity)
+] // Combines Throughput + Latency
 #slide(title: [Developer Experience: Modern APIs & Libraries])[]
 #slide(title: [Precision: Discrete Movement & Audio Streams])[]
 #slide(title: [On-Board Scripting & Legacy Parity])[]
